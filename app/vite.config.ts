@@ -1,0 +1,43 @@
+import { defineConfig } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
+
+export default defineConfig({
+  // En développement, l'API Go (server/) tourne sur le port 8080
+  server: { proxy: { '/api': 'http://localhost:8080' } },
+  // allowedHosts : test sur téléphone via un tunnel HTTPS (cloudflared tunnel --url http://localhost:4173)
+  preview: { proxy: { '/api': 'http://localhost:8080' }, allowedHosts: ['.trycloudflare.com'] },
+  plugins: [
+    VitePWA({
+      registerType: 'autoUpdate',
+      includeAssets: ['icon.svg', 'logo.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'],
+      manifest: {
+        name: 'DFCI Carto',
+        short_name: 'DFCI Carto',
+        description: 'Carroyage DFCI sur fonds de carte IGN',
+        lang: 'fr',
+        theme_color: '#1b5e20',
+        background_color: '#024802',
+        display: 'standalone',
+        icons: [
+          { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+        ],
+      },
+      workbox: {
+        // Garde en cache les tuiles IGN déjà vues : utile en forêt sans réseau
+        runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/data\.geopf\.fr\/wmts/,
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'ign-tiles',
+              expiration: { maxEntries: 3000, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
+      },
+    }),
+  ],
+});

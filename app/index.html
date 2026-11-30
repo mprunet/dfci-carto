@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#024802" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>DFCI Carto</title>
+  </head>
+  <body>
+    <div id="splash" role="dialog" aria-label="DFCI Carto">
+      <img src="/logo.svg" alt="DFCI Carto" />
+      <p id="splash-message"></p>
+    </div>
+    <header class="bar">
+      <h1 id="title">DFCI Carto</h1>
+      <button id="vehicle-btn" class="icon" aria-label="Mon véhicule">
+        <svg viewBox="0 0 24 24"><path d="M2 16V8h11v8M13 11h4l3 3v2h-7" /><circle cx="6.5" cy="17.5" r="1.8" /><circle cx="16.5" cy="17.5" r="1.8" /></svg>
+      </button>
+      <button id="offline-btn" class="icon" aria-label="Cartes hors ligne">
+        <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16" /></svg>
+      </button>
+      <button id="search-btn" class="icon" aria-label="Rechercher un code DFCI">
+        <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5" /><path d="M15 15l6 6" /></svg>
+      </button>
+    </header>
+
+    <main id="map"></main>
+
+    <div class="fabs">
+      <button id="locate-btn" class="icon fab" aria-label="Centrer sur ma position">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg>
+      </button>
+      <button id="grid-btn" class="icon fab" aria-label="Mode du carroyage" title="Carroyage : Lignes + codes">
+        <svg viewBox="0 0 24 24"><path d="M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18" /></svg>
+      </button>
+    </div>
+
+    <footer class="panels">
+      <button id="position" class="panel" hidden></button>
+    </footer>
+
+    <div id="toast" hidden></div>
+
+    <dialog id="search">
+      <form id="search-form">
+        <label for="search-input">Code DFCI</label>
+        <input id="search-input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="KD40D8.4" />
+        <p id="search-error" role="alert"></p>
+        <div class="actions">
+          <button type="button" id="search-close" class="link">Annuler</button>
+          <button type="submit" class="primary">Se positionner</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="offline">
+      <h2>Cartes hors ligne</h2>
+      <p>Enregistre les fonds IGN de la zone affichée, pour s'en servir sans réseau.</p>
+      <label for="offline-name">Nom de la zone</label>
+      <input id="offline-name" autocomplete="off" />
+      <label class="check"><input type="checkbox" checked disabled /> Plan IGN</label>
+      <label class="check"><input type="checkbox" id="offline-photos" /> Photos aériennes</label>
+      <label class="check"><input type="checkbox" id="offline-relief" /> Ombrage du relief</label>
+      <p id="offline-estimate"></p>
+      <progress id="offline-progress" hidden></progress>
+      <div class="actions">
+        <button type="button" id="offline-close" class="link">Fermer</button>
+        <button type="button" id="offline-cancel" class="link danger" hidden>Arrêter</button>
+        <button type="button" id="offline-start" class="primary">Télécharger</button>
+      </div>
+      <h3>Zones enregistrées</h3>
+      <ul id="offline-zones"></ul>
+    </dialog>
+
+    <dialog id="vehicle">
+      <form id="vehicle-form">
+        <h2>Mon véhicule</h2>
+        <p>Les véhicules du même groupe se voient sur la carte. Un véhicule disparaît s'il ne s'est pas signalé depuis 15 minutes.</p>
+        <label for="vehicle-name">Nom du véhicule</label>
+        <input id="vehicle-name" maxlength="40" autocomplete="off" placeholder="CCF Aubagne 2" />
+        <label for="vehicle-group">Code de groupe</label>
+        <input id="vehicle-group" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="à partager avec votre équipe" />
+        <label class="check"><input type="checkbox" id="vehicle-enabled" /> Signaler ma position toutes les minutes</label>
+        <label class="check"><input type="checkbox" id="vehicle-awake" /> Garder l'écran allumé pendant le signalement</label>
+        <p class="hint" id="vehicle-awake-hint">L'appli doit rester ouverte : un téléphone en veille ne se signale plus. L'écran allumé consomme davantage de batterie.</p>
+        <button type="button" id="vehicle-invite" class="link invite">Inviter mon équipe dans ce groupe</button>
+        <p id="vehicle-error" role="alert"></p>
+        <div class="actions">
+          <button type="button" id="vehicle-close" class="link">Annuler</button>
+          <button type="submit" class="primary">Enregistrer</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
