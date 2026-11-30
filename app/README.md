@@ -1,6 +1,7 @@
 # DFCI Carto 2
 
 Carroyage DFCI sur fonds de carte IGN — une seule base de code pour le navigateur (PWA installable), iOS et Android (Capacitor).
+Site : [m.dfci-carto.fr](https://m.dfci-carto.fr).
 
 - TypeScript + Vite + Leaflet, conversion Lambert II étendu ↔ WGS84 avec proj4 (changement de datum NTF inclus)
 - Fonds IGN Géoplateforme (Plan IGN, Relief, Photos aériennes), licence Etalab 2.0, sans clé d'API
@@ -13,10 +14,31 @@ Carroyage DFCI sur fonds de carte IGN — une seule base de code pour le navigat
   Au-delà du zoom 15, ou si une tuile manque, la tuile parente est agrandie.
   Taille indicative : Plan IGN 30 à 90 Ko par tuile selon la densité urbaine, photos ~20 Ko, ombrage ~13 Ko.
 - **Véhicules** : bouton camion. Chaque appli signale sa position toutes les minutes au serveur `../server`,
-  qui la garde 15 minutes ; on voit les véhicules de son groupe (code partagé) dans un rayon d'environ 30 km,
-  sous forme de points (rouge, gris si muet depuis plus de 5 minutes ; nom et carré en touchant le point).
-  « Inviter mon équipe » partage un lien `?groupe=…` qui pré-remplit le code de groupe.
-  Pendant le signalement l'écran reste allumé (option), car un téléphone en veille ne se signale plus.
+  qui la garde 15 minutes et répond avec les véhicules du groupe à moins de 20 km : on ne voit les autres qu'en
+  partageant sa propre position.
+  - Code de groupe : 8 lettres (« Nouveau code »), épelé en alphabet international pour la radio.
+  - Chaque téléphone a un jeton secret ; les autres ne voient qu'un identifiant public.
+  - Sur la carte : points rouges, gris si muets depuis plus de 5 minutes ou « partis » (sortis du groupe ou
+    éloignés, affichés encore 2 minutes) ; nom, carré et ancienneté en touchant le point.
+  - « Inviter mon équipe » partage un lien `#groupe=…` : il pré-remplit le code, prévient que la position sera
+    partagée et ne coche jamais le partage à la place de l'utilisateur.
+  - Un encadré explique au pompier, au moment de partager, qui voit sa position, ce qui est conservé et le
+    journal tenu par le serveur.
+  - Pendant le signalement l'écran reste allumé (option), car un téléphone en veille ne se signale plus.
+- **Page Véhicules** : en touchant le bandeau du bas. Ma position en tête, puis les véhicules du plus proche au
+  plus éloigné : carré DFCI, degrés décimaux (copier / ouvrir dans Google Maps), degrés-minutes décimales,
+  dernier signalement, distance et direction. Toucher un véhicule centre la carte sur lui.
+
+## Référencement
+
+- `index.html` : titre et description, lien canonique, aperçu de lien (Open Graph, `public/og-image.png`
+  1200 × 630) et données structurées schema.org (`WebApplication`, gratuite, web / iOS / Android).
+- `a-propos.html` : page statique, sans JavaScript, qui explique le carroyage DFCI et l'appli. C'est elle qui porte
+  le texte indexable (la carte n'en a presque pas) ; elle est liée depuis la carte (« À propos », en bas à droite).
+- `public/robots.txt` et `public/sitemap.xml` (domaine `https://m.dfci-carto.fr`, à adapter s'il change).
+- Les anciennes adresses de la version 1 (`/rich.html`, `/search.html`, `/debug.html`, `/verification.html`,
+  `/light/`, `/beta/`) doivent être redirigées en 301 vers `/` par le serveur web.
+- Après la mise en ligne : déclarer le site et le sitemap dans Google Search Console et Bing Webmaster Tools.
 
 ## Développement
 
@@ -24,7 +46,7 @@ Carroyage DFCI sur fonds de carte IGN — une seule base de code pour le navigat
 npm install
 (cd ../server && go run .)   # API sur :8080, proxifiée par Vite sur /api
 npm run dev        # http://localhost:5173 (accessible depuis un téléphone du réseau local)
-npm test           # tests de conversion DFCI
+npm test           # tests de conversion DFCI et de mise en forme des coordonnées
 npm run build      # site statique dans dist/
 ```
 
@@ -43,6 +65,9 @@ Les projets natifs `android/` et `ios/` sont générés, avec les autorisations 
 les icônes et les écrans de lancement au logo DFCI Carto.
 
 Prérequis : Node 22+ (exigé par la CLI Capacitor 8), Android Studio, et pour iOS un Mac avec Xcode.
+
+`VITE_PUBLIC_URL` (défaut `https://m.dfci-carto.fr/`) est l'adresse du site utilisée dans les liens d'invitation
+envoyés depuis l'appli native, dont l'adresse interne (`capacitor://localhost`) est inutilisable par les autres.
 
 ```sh
 VITE_API_URL=https://api.exemple.fr npm run cap:android   # build + ouverture dans Android Studio
@@ -63,11 +88,14 @@ après modification, mettre à jour l'identifiant dans les projets natifs (`npx 
 | `src/dfci.ts` | Conversion Lambert II étendu ↔ WGS84, codage/décodage DFCI (testé dans `dfci.test.ts`) |
 | `src/grid.ts` | Calque Leaflet du carroyage (lignes, quarts, `.5`, codes) |
 | `src/tiles.ts` | Couches IGN, téléchargement et lecture hors ligne (IndexedDB) |
-| `src/vehicles.ts` | Signalement et affichage des véhicules du groupe |
+| `src/vehicles.ts` | Signalement et affichage des véhicules du groupe, code de groupe |
+| `src/coords.ts` | Degrés décimaux, degrés-minutes, distance et direction (testé dans `coords.test.ts`) |
+| `src/api.ts` | Adresses du serveur (`VITE_API_URL`) et du site public (`VITE_PUBLIC_URL`) |
 | `src/wake.ts` | Maintien de l'écran allumé pendant le signalement |
 | `src/splash.ts` | Écran de démarrage et message d'accueil |
-| `src/main.ts` | Assemblage de l'interface |
+| `src/main.ts` | Assemblage de l'interface, page Véhicules |
 | `public/logo.svg`, `public/icon.svg` | Logo vectoriel (redessiné d'après l'écran de démarrage de la v1) |
+| `a-propos.html` | Page « À propos » statique (référencement) |
 
 ## Corrections par rapport à la version 1
 

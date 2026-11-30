@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#024802" />
+    <title>Coordonnées et carroyage DFCI : comment ça marche – DFCI Carto</title>
+    <meta name="description" content="Le carroyage DFCI expliqué : carrés de 100 km, 20 km et 2 km, quarts de 1 km et zone .5. DFCI Carto affiche la grille DFCI sur les cartes IGN, gratuitement." />
+    <link rel="canonical" href="https://m.dfci-carto.fr/a-propos.html" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="DFCI Carto" />
+    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:url" content="https://m.dfci-carto.fr/a-propos.html" />
+    <meta property="og:title" content="Coordonnées et carroyage DFCI : comment ça marche" />
+    <meta property="og:description" content="Le carroyage DFCI expliqué, et une carte gratuite pour l'utiliser sur le terrain." />
+    <meta property="og:image" content="https://m.dfci-carto.fr/og-image.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <style>
+      :root {
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        color: #222;
+        line-height: 1.55;
+      }
+      body {
+        margin: 0;
+        background: #fafaf7;
+      }
+      header {
+        background: #024802;
+        color: #fff;
+        padding: 24px 16px;
+      }
+      header .inner,
+      main,
+      footer {
+        max-width: 760px;
+        margin: 0 auto;
+      }
+      header a {
+        color: #fff;
+      }
+      header img {
+        width: 72px;
+        height: 72px;
+        vertical-align: middle;
+        margin-right: 12px;
+      }
+      h1 {
+        display: inline;
+        vertical-align: middle;
+        font-size: 1.6rem;
+      }
+      main {
+        padding: 8px 16px 32px;
+      }
+      h2 {
+        color: #1b5e20;
+        margin-top: 2rem;
+      }
+      code {
+        font-size: 1.05em;
+        background: #eef3ea;
+        padding: 1px 5px;
+        border-radius: 4px;
+      }
+      table {
+        border-collapse: collapse;
+        margin: 12px 0;
+      }
+      th,
+      td {
+        border: 1px solid #ccc;
+        padding: 6px 10px;
+        text-align: left;
+      }
+      .cta {
+        display: inline-block;
+        margin: 16px 0;
+        padding: 12px 20px;
+        border-radius: 8px;
+        background: #1b5e20;
+        color: #fff;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      footer {
+        padding: 16px;
+        color: #666;
+        font-size: 0.9rem;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="inner">
+        <img src="/icon.svg" alt="" />
+        <h1>DFCI Carto</h1>
+        <p>Carte gratuite du carroyage DFCI sur fonds IGN, pour la défense des forêts contre l'incendie.</p>
+      </div>
+    </header>
+
+    <main>
+      <a class="cta" href="/">Ouvrir la carte</a>
+
+      <h2>Qu'est-ce que le carroyage DFCI ?</h2>
+      <p>
+        Le carroyage DFCI (Défense des Forêts Contre l'Incendie) est une grille de référence utilisée par les
+        sapeurs-pompiers, les forestiers et les comités communaux feux de forêts pour se localiser et
+        s'échanger une position, notamment à la radio. Il est construit sur la projection Lambert II étendu et
+        découpe le territoire en carrés emboîtés, désignés par un code de lettres et de chiffres.
+      </p>
+
+      <h2>Lire une coordonnée DFCI</h2>
+      <p>Exemple : <code>KD40D8.4</code></p>
+      <table>
+        <thead>
+          <tr><th>Partie</th><th>Taille du carré</th><th>Signification</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>KD</code></td><td>100 km</td><td>une lettre d'ouest en est, une lettre du sud au nord</td></tr>
+          <tr><td><code>40</code></td><td>20 km</td><td>deux chiffres pairs (0, 2, 4, 6, 8) dans le carré de 100 km</td></tr>
+          <tr><td><code>D8</code></td><td>2 km</td><td>une lettre (A à L, sans I ni J) et un chiffre (0 à 9)</td></tr>
+          <tr><td><code>.4</code></td><td>1 km</td><td>le quart : <code>.1</code> nord-ouest, <code>.2</code> nord-est, <code>.3</code> sud-est, <code>.4</code> sud-ouest</td></tr>
+        </tbody>
+      </table>
+      <p>
+        La zone centrale <code>.5</code> est un carré de 1 km centré dans le carré de 2 km (de 500 à 1 500 m) : elle
+        chevauche les quatre quarts. Au centre d'un carré, c'est le <code>.5</code> qui est utilisé.
+      </p>
+
+      <h2>Ce que fait DFCI Carto</h2>
+      <ul>
+        <li>Affiche la grille DFCI sur les cartes IGN (Plan IGN, relief, photos aériennes), alignée sur le carroyage officiel de l'IGN.</li>
+        <li>Donne la coordonnée DFCI de votre position GPS, avec sa précision : une position imprécise est signalée.</li>
+        <li>Retrouve un carré à partir de son code (<code>KD40D8</code>, <code>kd40 d8.4</code>…).</li>
+        <li>Fonctionne hors ligne : téléchargez à l'avance les cartes de votre secteur.</li>
+        <li>Localisation d'équipe : les véhicules qui partagent le même code de groupe (8 lettres, dictable à la radio) se voient sur la carte, dans un rayon de 20 km, avec leur coordonnée DFCI et leurs coordonnées GPS.</li>
+        <li>Gratuit, dans le navigateur, sur iPhone et sur Android.</li>
+      </ul>
+
+      <h2>Confidentialité</h2>
+      <p>
+        Votre position n'est envoyée que si vous choisissez de la partager avec un groupe. Elle n'est visible que par
+        les personnes qui connaissent le code de ce groupe, et n'est pas conservée au-delà de 15 minutes. Un journal
+        technique (heure, adresse IP, nom du véhicule) est tenu pour retrouver l'auteur d'un éventuel abus.
+      </p>
+
+      <a class="cta" href="/">Ouvrir la carte</a>
+    </main>
+
+    <footer>
+      Service offert par Safe Pic Technologies. Fonds de carte © IGN (licence Etalab 2.0).
+    </footer>
+  </body>
+</html>

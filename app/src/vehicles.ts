@@ -3,6 +3,13 @@
  * au serveur (server/), qui la garde 15 minutes. Les véhicules du même
  * groupe sont affichés sur la carte.
  *
+ * On ne voit les autres véhicules qu'en partageant sa propre position : la
+ * réponse à chaque signalement contient les autres véhicules du groupe.
+ *
+ * Groupe : code de 8 lettres, dictable à la radio en alphabet international.
+ * Véhicule : un jeton secret, connu de ce seul téléphone, l'authentifie ; les
+ * autres ne voient qu'un identifiant public dérivé par le serveur.
+ *
  * Limite : quand l'appli passe en arrière-plan ou que l'écran s'éteint, le
  * système suspend le JavaScript et les signalements s'arrêtent.
  */
@@ -10,14 +17,11 @@ import L from 'leaflet';
 import { API_URL } from './api';
 import { locate } from './dfci';
 
-const REPORT_EVERY_MS = 60_000;
-const REFRESH_EVERY_MS = 30_000;
+const SIGNAL_EVERY_MS = 60_000;
 /** Au-delà, le véhicule est affiché grisé (il n'a pas émis depuis un moment). */
 const STALE_AFTER_MS = 5 * 60_000;
 /** Une position plus ancienne que ça n'est pas envoyée. */
 const MAX_FIX_AGE_MS = 2 * 60_000;
-/** Rayon minimal de recherche autour du centre de la carte, quel que soit le zoom (~30 km). */
-const MIN_SEARCH_DEG = { lat: 0.27, lng: 0.37 };
 
 export interface VehicleSettings {
   name: string;
@@ -27,13 +31,15 @@ export interface VehicleSettings {
   keepAwake: boolean;
 }
 
-interface RemoteVehicle {
+export interface RemoteVehicle {
   id: string;
   name: string;
   lat: number;
   lng: number;
   accuracy: number;
   updatedAt: string;
+  /** Parti : a quitté le groupe ou s'est éloigné ; affiché encore 2 minutes. */
+  left?: boolean;
 }
 
 export interface Fix {
@@ -45,92 +51,140 @@ export interface Fix {
 
 export type ReportStatus = { state: 'off' } | { state: 'ok'; at: number } | { state: 'error'; message: string };
 
-export const GROUP_RE = /^[A-Za-z0-9_-]{6,64}$/;
+export const GROUP_LENGTH = 8;
+export const GROUP_RE = /^[A-Z]{8}$/;
+
+const NATO = ['Alfa', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel', 'India', 'Juliett', 'Kilo', 'Lima', 'Mike',
+  'November', 'Oscar', 'Papa', 'Quebec', 'Romeo', 'Sierra', 'Tango', 'Uniform', 'Victor', 'Whiskey', 'X-ray', 'Yankee', 'Zulu'];
+
+/** Saisie libre (« kilo alfa », « KIL-OAL ») -> lettres majuscules seules. */
+export function normalizeGroup(input: string): string {
+  return input.toUpperCase().replace(/[^A-Z]/g, '');
+}
+
+/** Code épelé pour la radio : « Kilo · Alfa · Lima · … ». */
+export function spellGroup(code: string): string {
+  return [...code].map((c) => NATO[c.charCodeAt(0) - 65] ?? c).join(' · ');
+}
+
+/** Nouveau code de groupe : 8 lettres tirées au hasard (209 milliards de possibilités). */
+export function generateGroupCode(): string {
+  let code = '';
+  while (code.length < GROUP_LENGTH) {
+    const [byte] = crypto.getRandomValues(new Uint8Array(1));
+    if (byte < 234) code += String.fromCharCode(65 + (byte % 26)); // 234 = 9 × 26 : pas de biais
+  }
+  return code;
+}
 
 const DEFAULT_SETTINGS: VehicleSettings = { name: '', group: '', enabled: false, keepAwake: true };
 
 function loadSettings(): VehicleSettings {
   try {
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem('dfci.vehicle') ?? '{}') };
+    const settings = { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem('dfci.vehicle') ?? '{}') };
+    // Codes de l'ancien format (choisis librement) : plus acceptés
+    if (!GROUP_RE.test(settings.group)) Object.assign(settings, { group: '', enabled: false });
+    return settings;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
 }
 
-function vehicleId(): string {
-  let id = localStorage.getItem('dfci.vehicleId');
-  if (!id) {
-    id = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
-    localStorage.setItem('dfci.vehicleId', id);
+/** Jeton secret du véhicule : 256 bits d'aléa, ne quitte ce téléphone que vers le serveur. */
+function vehicleToken(): string {
+  // Anciennes clés : identifiant public de la première version, identifiant renvoyé par l'ancienne API
+  localStorage.removeItem('dfci.vehicleId');
+  localStorage.removeItem('dfci.vehiclePublicId');
+  let token = localStorage.getItem('dfci.vehicleToken');
+  if (!token) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    localStorage.setItem('dfci.vehicleToken', token);
   }
-  return id;
+  return token;
+}
+
+/** Unique requête de l'API : se signaler (ou quitter son groupe avec un code vide). */
+async function post(body: unknown, token: string): Promise<Response> {
+  return fetch(`${API_URL}/api/v1/signal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+}
+
+async function errorMessage(res: Response): Promise<string> {
+  if (res.status === 429) return 'trop de requêtes, nouvel essai dans une minute';
+  return (await res.json().catch(() => null))?.error ?? `erreur ${res.status}`;
 }
 
 export class Vehicles {
   settings = loadSettings();
   status: ReportStatus = { state: 'off' };
-  /** Nombre d'autres véhicules du groupe à proximité, visibles ou non à l'écran. */
+  /** Nombre d'autres véhicules du groupe à moins de 20 km, visibles ou non à l'écran. */
   nearby = 0;
-  private id = vehicleId();
+  /** Derniers véhicules reçus (autres que celui-ci), pour la page Véhicules. */
+  list: RemoteVehicle[] = [];
+  private token = vehicleToken();
   private fix: Fix | null = null;
   private layer = L.layerGroup();
   private markers = new Map<string, L.Marker>();
-  private refreshTimer = 0;
 
   constructor(
-    private map: L.Map,
+    map: L.Map,
     private onStatus: () => void,
   ) {
     this.layer.addTo(map);
-    setInterval(() => this.report(), REPORT_EVERY_MS);
-    map.on('moveend', () => this.scheduleRefresh(500));
-    window.addEventListener('online', () => {
-      this.report();
-      this.scheduleRefresh(0);
-    });
-    this.scheduleRefresh(0);
+    setInterval(() => this.signal(), SIGNAL_EVERY_MS);
+    window.addEventListener('online', () => this.signal());
   }
 
-  private endpoint(path = ''): string {
-    return `${API_URL}/api/v1/groups/${encodeURIComponent(this.settings.group)}/vehicles${path}`;
+  /** Partage actif : seul cas où l'on voit les autres véhicules du groupe. */
+  get sharing(): boolean {
+    const { enabled, name, group } = this.settings;
+    return enabled && name !== '' && GROUP_RE.test(group);
   }
 
   save(settings: VehicleSettings): void {
-    const wasReporting = this.settings.enabled && GROUP_RE.test(this.settings.group);
-    const previousGroup = this.settings.group;
+    const wasSharing = this.sharing;
     this.settings = settings;
     localStorage.setItem('dfci.vehicle', JSON.stringify(settings));
-    if (wasReporting && (!settings.enabled || settings.group !== previousGroup)) {
-      // Retire immédiatement le véhicule de l'ancien groupe
-      fetch(`${API_URL}/api/v1/groups/${encodeURIComponent(previousGroup)}/vehicles/${this.id}`, { method: 'DELETE' }).catch(() => {});
+    if (wasSharing && !this.sharing) {
+      // Fin du partage : le véhicule disparaît tout de suite du groupe (code vide)
+      post({ group: '' }, this.token).catch(() => {});
     }
-    this.status = { state: 'off' };
-    this.report();
-    this.scheduleRefresh(0);
+    // Un changement de groupe est un simple signalement avec le nouveau code
+    this.signal();
   }
 
   /** Appelé à chaque nouvelle position GPS. Le premier fix déclenche un signalement immédiat. */
   setFix(fix: Fix): void {
     const first = !this.fix;
     this.fix = fix;
-    if (first) this.report();
+    if (first) this.signal();
   }
 
-  private async report(): Promise<void> {
-    const { enabled, name, group } = this.settings;
-    if (!enabled || !name || !GROUP_RE.test(group)) return this.setStatus({ state: 'off' });
+  /** Envoie la position et reçoit en retour les autres véhicules du groupe. */
+  private async signal(): Promise<void> {
+    if (!this.sharing) {
+      this.render([]);
+      return this.setStatus({ state: 'off' });
+    }
     if (!this.fix || Date.now() - this.fix.timestamp > MAX_FIX_AGE_MS) {
       return this.setStatus({ state: 'error', message: 'pas de position GPS récente' });
     }
+    const { name, group } = this.settings;
     try {
-      const res = await fetch(this.endpoint('/' + this.id), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, lat: this.fix.lat, lng: this.fix.lng, accuracy: Math.round(this.fix.accuracy) }),
-      });
-      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `erreur ${res.status}`);
+      const res = await post(
+        { group, name, lat: this.fix.lat, lng: this.fix.lng, accuracy: Math.round(this.fix.accuracy) },
+        this.token,
+      );
+      if (!res.ok) throw new Error(await errorMessage(res));
+      const { vehicles } = await res.json();
+      this.render(Array.isArray(vehicles) ? vehicles : []);
       this.setStatus({ state: 'ok', at: Date.now() });
     } catch (e) {
+      // Les derniers véhicules connus restent affichés (grisés au bout de 5 minutes)
       this.setStatus({ state: 'error', message: navigator.onLine ? (e as Error).message : 'hors ligne' });
     }
   }
@@ -140,41 +194,14 @@ export class Vehicles {
     this.onStatus();
   }
 
-  private scheduleRefresh(delay: number): void {
-    clearTimeout(this.refreshTimer);
-    this.refreshTimer = window.setTimeout(() => this.refresh(), delay);
-  }
-
-  private async refresh(): Promise<void> {
-    this.scheduleRefresh(REFRESH_EVERY_MS);
-    if (!GROUP_RE.test(this.settings.group)) {
-      this.render([]);
-      return;
-    }
-    if (!navigator.onLine) return; // garde les derniers véhicules connus
-    // Zone affichée, élargie à ~30 km autour du centre : au zoom fort un téléphone
-    // ne couvre que quelques km et un véhicule voisin serait sinon ignoré.
-    const c = this.map.getCenter();
-    const b = this.map
-      .getBounds()
-      .pad(0.5)
-      .extend([c.lat - MIN_SEARCH_DEG.lat, c.lng - MIN_SEARCH_DEG.lng])
-      .extend([c.lat + MIN_SEARCH_DEG.lat, c.lng + MIN_SEARCH_DEG.lng]);
-    try {
-      const res = await fetch(this.endpoint(`?bbox=${b.getWest()},${b.getSouth()},${b.getEast()},${b.getNorth()}`));
-      if (!res.ok) return;
-      this.render(await res.json());
-    } catch {
-      /* réseau indisponible : on réessaiera */
-    }
-  }
-
   /**
    * Met à jour les points existants plutôt que de tout redessiner, pour ne pas
    * refermer la bulle d'un véhicule à chaque rafraîchissement.
    */
   private render(vehicles: RemoteVehicle[]): void {
-    const others = vehicles.filter((v) => v.id !== this.id);
+    // Le serveur n'inclut pas ce véhicule dans la liste
+    const others = vehicles;
+    this.list = others;
     this.nearby = others.length;
     this.onStatus();
     const seen = new Set<string>();
@@ -196,7 +223,7 @@ export class Vehicles {
       } else {
         marker.setLatLng([v.lat, v.lng]);
       }
-      marker.getElement()?.classList.toggle('vehicle--stale', stale);
+      marker.getElement()?.classList.toggle('vehicle--stale', stale || v.left === true);
       marker.setPopupContent(popupContent(v));
     }
     for (const [id, marker] of this.markers) {
@@ -219,7 +246,7 @@ function popupContent(v: RemoteVehicle): HTMLElement {
     document.createElement('br'),
     `${dfci ? dfci.code : 'Hors carroyage'} · ±${Math.round(v.accuracy)} m`,
     document.createElement('br'),
-    minutes === 0 ? "à l'instant" : `il y a ${minutes} min`,
+    (v.left ? 'parti · ' : '') + (minutes === 0 ? "vu à l'instant" : `vu il y a ${minutes} min`),
   );
   return p;
 }

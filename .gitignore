@@ -1,19 +1,4 @@
-# Ancienne version (jQuery Mobile / Google Maps, 2011) : conservée en local, jamais versionnée
-# (contient notamment une clé d'API Google en clair).
-/beta/
-/css/
-/img/
-/jquery/
-/js/
-/light/
-/META-INF/
-/WEB-INF/
-/*.html
-/favicon.ico
-/robots.txt
-/html5.manifest.tmp
-
-# Archives de livraison
-/livraison/
-
 .DS_Store
+
+# Binaire produit par go build dans server/
+/server/server

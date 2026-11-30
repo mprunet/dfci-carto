@@ -383,3 +383,148 @@ progress {
   opacity: 0;
   pointer-events: none;
 }
+
+/* Fenêtre « Mon véhicule » : code de groupe et avertissements de partage */
+.group-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.group-row input {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.15em !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.group-row .link {
+  margin-left: 0;
+  white-space: nowrap;
+}
+
+#vehicle-group-spell {
+  margin-top: 4px;
+}
+
+.notice {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff3e0;
+  color: #8a4b00 !important;
+  font-size: 0.9rem;
+}
+
+.share-warning {
+  margin: 0 0 12px;
+}
+
+.share-warning ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.share-warning li + li {
+  margin-top: 4px;
+}
+
+/* Page Véhicules */
+dialog.fullscreen {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+  box-sizing: border-box;
+  padding: calc(12px + var(--safe-top)) 16px calc(16px + var(--safe-bottom));
+}
+
+.fleet-head {
+  display: flex;
+  align-items: center;
+}
+
+.fleet-head h2 {
+  flex: 1;
+  margin: 0;
+}
+
+#fleet-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.fleet-item {
+  padding: 12px 0;
+  border-top: 1px solid #e5e5e5;
+}
+
+.fleet-item.left,
+.fleet-item.stale {
+  opacity: 0.6;
+}
+
+.fleet-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.fleet-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fleet-code {
+  font-size: 1.3rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.fleet-gps {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fleet-gps span {
+  flex: 1;
+  font-size: 1.05rem;
+}
+
+.fleet-gps .link {
+  margin-left: 0;
+}
+
+.fleet-dmd,
+.fleet-meta {
+  margin-top: 2px;
+  color: #555;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.fleet-meta .tag {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #757575;
+  color: #fff;
+  font-size: 0.75rem;
+}

@@ -5,7 +5,9 @@ import { Geolocation, type Position as GeoPosition } from '@capacitor/geolocatio
 import { decode, locate, toLatLng, type Cell } from './dfci';
 import { DfciGrid, GRID_MODES } from './grid';
 import { IgnTileLayer, LAYERS, MAX_TILES_PER_ZONE, deleteZone, downloadZone, estimateBytes, listZones, type IgnLayer } from './tiles';
-import { GROUP_RE, Vehicles } from './vehicles';
+import { GROUP_LENGTH, GROUP_RE, Vehicles, generateGroupCode, normalizeGroup, spellGroup, type RemoteVehicle } from './vehicles';
+import { bearing, distanceMeters, formatDecimal, formatDegreesMinutes, formatDistance, mapsUrl } from './coords';
+import { PUBLIC_URL } from './api';
 import { keepAwakeSupported, setKeepAwake } from './wake';
 import { showSplash } from './splash';
 
@@ -21,6 +23,7 @@ const officialGrid = new IgnTileLayer(LAYERS.dfci, { minZoom: 6 });
 const map = L.map('map', { zoomControl: false, layers: [plan], minZoom: 5 }).setView([46.6, 2.5], 6);
 L.control.zoom({ position: 'topright' }).addTo(map);
 L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
+map.attributionControl.setPrefix('<a href="/a-propos.html">À propos</a> · <a href="https://leafletjs.com">Leaflet</a>');
 L.control
   .layers(
     { 'Plan IGN': plan, Relief: relief, 'Photos aériennes': photos },
@@ -249,7 +252,10 @@ function alertInDialog(el: HTMLElement, message: string): void {
 
 // --- Véhicules ---
 
-const vehicles = new Vehicles(map, () => renderPosition());
+const vehicles = new Vehicles(map, () => {
+  renderPosition();
+  if (fleetDialog.open) renderFleet();
+});
 const vehicleDialog = $<HTMLDialogElement>('vehicle');
 const vehicleName = $<HTMLInputElement>('vehicle-name');
 const vehicleGroup = $<HTMLInputElement>('vehicle-group');
@@ -265,27 +271,63 @@ if (!keepAwakeSupported) {
 const applyKeepAwake = () => setKeepAwake(vehicles.settings.enabled && vehicles.settings.keepAwake);
 applyKeepAwake();
 const vehicleError = $('vehicle-error');
+const vehicleSpell = $('vehicle-group-spell');
+const shareWarning = $('vehicle-share-warning');
+const inviteNotice = $('vehicle-invite-notice');
 
-$('vehicle-btn').onclick = () => {
+function updateGroupHelp(): void {
+  const code = normalizeGroup(vehicleGroup.value);
+  vehicleSpell.textContent =
+    code.length === GROUP_LENGTH
+      ? `À la radio : ${spellGroup(code)}`
+      : code
+        ? `${code.length} lettre${code.length > 1 ? 's' : ''} sur ${GROUP_LENGTH}`
+        : 'Créez un nouveau code, ou saisissez celui reçu de votre équipe.';
+  shareWarning.hidden = !vehicleEnabled.checked;
+}
+
+/** Ouvre la fenêtre « Mon véhicule » ; invitedGroup : arrivée par un lien d'invitation. */
+function openVehicleDialog(invitedGroup?: string): void {
   vehicleName.value = vehicles.settings.name;
-  vehicleGroup.value = vehicles.settings.group;
-  vehicleEnabled.checked = vehicles.settings.enabled;
+  vehicleGroup.value = invitedGroup ?? vehicles.settings.group;
+  // Une invitation ne coche jamais le partage : c'est à la personne de le décider
+  vehicleEnabled.checked = invitedGroup ? false : vehicles.settings.enabled;
   vehicleAwake.checked = vehicles.settings.keepAwake;
   vehicleError.textContent = '';
+  inviteNotice.hidden = !invitedGroup;
+  if (invitedGroup) {
+    inviteNotice.textContent =
+      `Vous êtes invité dans le groupe ${invitedGroup} (${spellGroup(invitedGroup)}). ` +
+      'Si vous cochez « Partager ma position », votre position sera envoyée toutes les minutes et visible ' +
+      "par tous les membres de ce groupe. N'acceptez que si vous connaissez la personne qui vous a envoyé ce lien.";
+  }
+  updateGroupHelp();
   vehicleDialog.showModal();
-};
-$('vehicle-close').onclick = () => vehicleDialog.close();
+}
 
-// Lien d'invitation : ouvre l'appli avec le code de groupe pré-rempli (?groupe=…)
+$('vehicle-btn').onclick = () => openVehicleDialog();
+$('vehicle-close').onclick = () => vehicleDialog.close();
+vehicleGroup.oninput = () => {
+  vehicleGroup.value = normalizeGroup(vehicleGroup.value).slice(0, GROUP_LENGTH);
+  updateGroupHelp();
+};
+vehicleEnabled.onchange = updateGroupHelp;
+$('vehicle-new-group').onclick = () => {
+  vehicleGroup.value = generateGroupCode();
+  updateGroupHelp();
+};
+
+// Lien d'invitation : ouvre l'appli avec le code de groupe pré-rempli (#groupe=…)
 const inviteButton = $<HTMLButtonElement>('vehicle-invite');
 inviteButton.onclick = async () => {
-  const group = vehicleGroup.value.trim();
+  const group = normalizeGroup(vehicleGroup.value);
   if (!GROUP_RE.test(group)) {
-    vehicleError.textContent = "Saisissez d'abord un code de groupe (6 caractères minimum).";
+    vehicleError.textContent = `Créez ou saisissez d'abord un code de groupe (${GROUP_LENGTH} lettres).`;
     return;
   }
-  const url = `${location.origin}${location.pathname}?groupe=${encodeURIComponent(group)}`;
-  const text = `Rejoins le groupe « ${group} » sur DFCI Carto pour voir nos véhicules sur la carte : ${url}`;
+  // Code dans le fragment (#) : il n'est pas envoyé au serveur web, donc absent de ses journaux
+  const url = `${PUBLIC_URL}#groupe=${group}`;
+  const text = `Groupe DFCI Carto ${group} (${spellGroup(group)}) : ouvre ce lien pour voir nos véhicules sur la carte et partager ta position : ${url}`;
   try {
     if (navigator.share) await navigator.share({ title: 'DFCI Carto', text });
     else {
@@ -297,25 +339,19 @@ inviteButton.onclick = async () => {
   }
 };
 
-const invitedGroup = new URLSearchParams(location.search).get('groupe');
-if (invitedGroup) {
-  history.replaceState(null, '', location.pathname + location.hash);
-  if (GROUP_RE.test(invitedGroup) && invitedGroup !== vehicles.settings.group) {
-    vehicleName.value = vehicles.settings.name;
-    vehicleGroup.value = invitedGroup;
-    vehicleEnabled.checked = true;
-    vehicleAwake.checked = vehicles.settings.keepAwake;
-    vehicleError.textContent = '';
-    vehicleDialog.showModal();
-    vehicleName.focus();
-  }
+// #groupe=CODE (le fragment n'est pas envoyé au serveur, donc absent de ses journaux)
+const invitedParam = new URLSearchParams(location.hash.slice(1)).get('groupe');
+if (invitedParam !== null) {
+  history.replaceState(null, '', location.pathname);
+  const invitedGroup = normalizeGroup(invitedParam);
+  if (GROUP_RE.test(invitedGroup) && invitedGroup !== vehicles.settings.group) openVehicleDialog(invitedGroup);
 }
 $('vehicle-form').onsubmit = (e) => {
   e.preventDefault();
   const name = vehicleName.value.trim();
-  const group = vehicleGroup.value.trim();
+  const group = normalizeGroup(vehicleGroup.value);
   if (group && !GROUP_RE.test(group)) {
-    vehicleError.textContent = 'Code de groupe : 6 caractères minimum (lettres, chiffres, - ou _)';
+    vehicleError.textContent = `Le code de groupe fait ${GROUP_LENGTH} lettres.`;
     return;
   }
   if (vehicleEnabled.checked && (!name || !group)) {
@@ -386,7 +422,7 @@ function renderPosition(): void {
     details.push(`signalement impossible : ${report.message}`);
     warn = true;
   }
-  if (vehicles.nearby) details.push(`${vehicles.nearby} véhicule(s) du groupe à proximité`);
+  if (vehicles.nearby) details.push(`${vehicles.nearby} autre(s) véhicule(s) du groupe à moins de 20 km`);
   positionPanel.className = 'panel' + (warn ? ' warn' : '');
   positionPanel.textContent = parts.join(' · ');
   positionPanel.title = details.filter(Boolean).join('\n');
@@ -394,10 +430,115 @@ function renderPosition(): void {
 }
 setInterval(renderPosition, 5000);
 
+// --- Page Véhicules : carré DFCI, GPS et dernier signalement de chaque véhicule ---
+
+const fleetDialog = $<HTMLDialogElement>('fleet');
+const fleetList = $('fleet-list');
+const fleetHint = $('fleet-hint');
+
+interface FleetEntry {
+  name: string;
+  lat: number;
+  lng: number;
+  accuracy: number;
+  /** Date du dernier signalement (ms) ; null pour ma propre position. */
+  seenAt: number | null;
+  left: boolean;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function fleetItem(entry: FleetEntry, me: { lat: number; lng: number } | null): HTMLLIElement {
+  const { lat, lng } = entry;
+  const pos = locate(lat, lng);
+  const ageMin = entry.seenAt === null ? 0 : Math.max(0, Math.round((Date.now() - entry.seenAt) / 60_000));
+  const li = el('li', 'fleet-item');
+  li.classList.toggle('left', entry.left);
+  li.classList.toggle('stale', ageMin >= 5);
+
+  // Nom et carré DFCI : toucher centre la carte sur le véhicule
+  const main = el('button', 'fleet-main');
+  main.type = 'button';
+  main.append(el('span', 'fleet-name', entry.name), el('span', 'fleet-code', pos ? pos.code : 'Hors DFCI'));
+  main.onclick = () => {
+    fleetDialog.close();
+    following = false;
+    map.setView([lat, lng], Math.max(map.getZoom(), 14));
+    if (pos) select(decode(pos.code), pos.alsoIn ? `ou ${pos.alsoIn}` : undefined);
+  };
+
+  const decimal = formatDecimal(lat, lng);
+  const copy = el('button', 'link', 'Copier');
+  copy.type = 'button';
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(decimal);
+      copy.textContent = 'Copié';
+      setTimeout(() => (copy.textContent = 'Copier'), 1500);
+    } catch {
+      toast('Copie impossible');
+    }
+  };
+  const open = el('a', 'link', 'Carte');
+  open.href = mapsUrl(lat, lng);
+  open.target = '_blank';
+  open.rel = 'noopener';
+  const gps = el('div', 'fleet-gps');
+  gps.append(el('span', '', decimal), copy, open);
+
+  const meta = el('div', 'fleet-meta');
+  if (entry.left) meta.append(el('span', 'tag', 'parti'), ' ');
+  const parts: string[] = [];
+  parts.push(entry.seenAt === null ? 'ma position' : ageMin === 0 ? "vu à l'instant" : `vu il y a ${ageMin} min`);
+  if (me && entry.seenAt !== null) {
+    parts.push(`${formatDistance(distanceMeters(me.lat, me.lng, lat, lng))} ${bearing(me.lat, me.lng, lat, lng)}`);
+  }
+  parts.push(`±${Math.round(entry.accuracy)} m`);
+  if (pos?.alsoIn) parts.push(`ou ${pos.alsoIn}`);
+  meta.append(parts.join(' · '));
+
+  li.append(main, gps, el('div', 'fleet-dmd', formatDegreesMinutes(lat, lng)), meta);
+  return li;
+}
+
+function renderFleet(): void {
+  const me = lastFix ? { lat: lastFix.coords.latitude, lng: lastFix.coords.longitude } : null;
+  const others: FleetEntry[] = vehicles.list.map((v: RemoteVehicle) => ({
+    name: v.name,
+    lat: v.lat,
+    lng: v.lng,
+    accuracy: v.accuracy,
+    seenAt: Date.parse(v.updatedAt),
+    left: v.left === true,
+  }));
+  if (me) others.sort((a, b) => distanceMeters(me.lat, me.lng, a.lat, a.lng) - distanceMeters(me.lat, me.lng, b.lat, b.lng));
+
+  const items: HTMLLIElement[] = [];
+  if (me && lastFix) {
+    const name = vehicles.settings.name || 'Ma position';
+    items.push(fleetItem({ name, lat: me.lat, lng: me.lng, accuracy: lastFix.coords.accuracy, seenAt: null, left: false }, me));
+  }
+  items.push(...others.map((entry) => fleetItem(entry, me)));
+  fleetList.replaceChildren(...items);
+  fleetHint.textContent = !vehicles.sharing
+    ? 'Partagez votre position (bouton camion) pour voir les véhicules de votre groupe.'
+    : `Groupe ${vehicles.settings.group} · véhicules à moins de 20 km · ${others.length} autre${others.length > 1 ? 's' : ''}`;
+  if (!me) fleetHint.textContent = 'Position GPS en attente. ' + fleetHint.textContent;
+}
+
+let fleetTimer = 0;
 positionPanel.onclick = () => {
-  const pos = lastFix && locate(lastFix.coords.latitude, lastFix.coords.longitude);
-  if (pos) select(decode(pos.code), pos.alsoIn ? `ou ${pos.alsoIn}` : undefined);
+  renderFleet();
+  fleetDialog.showModal();
+  fleetTimer = window.setInterval(renderFleet, 15_000); // âges et distances à jour
 };
+fleetDialog.addEventListener('close', () => clearInterval(fleetTimer));
+$('fleet-close').onclick = () => fleetDialog.close();
 
 locateButton.onclick = () => {
   following = true;
@@ -415,6 +556,12 @@ async function startGeolocation(): Promise<void> {
 
 // --- Démarrage ---
 
-const initial = decode(decodeURIComponent(location.hash.slice(1)));
+let initialHash = '';
+try {
+  initialHash = decodeURIComponent(location.hash.slice(1));
+} catch {
+  /* lien mal formé (ex. « #%E0 ») : ignoré */
+}
+const initial = decode(initialHash);
 if (initial) goTo(initial);
 startGeolocation();

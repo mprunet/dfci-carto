@@ -1,7 +1,14 @@
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  // Deux pages : la carte, et « À propos » (HTML statique, pour le référencement)
+  build: {
+    rollupOptions: {
+      input: { main: resolve(__dirname, 'index.html'), apropos: resolve(__dirname, 'a-propos.html') },
+    },
+  },
   // En développement, l'API Go (server/) tourne sur le port 8080
   server: { proxy: { '/api': 'http://localhost:8080' } },
   // allowedHosts : test sur téléphone via un tunnel HTTPS (cloudflared tunnel --url http://localhost:4173)
@@ -13,7 +20,7 @@ export default defineConfig({
       manifest: {
         name: 'DFCI Carto',
         short_name: 'DFCI Carto',
-        description: 'Carroyage DFCI sur fonds de carte IGN',
+        description: 'Carte et coordonnées DFCI des feux de forêt, sur fonds de carte IGN',
         lang: 'fr',
         theme_color: '#1b5e20',
         background_color: '#024802',

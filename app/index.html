@@ -8,7 +8,35 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <title>DFCI Carto</title>
+    <title>DFCI Carto – carte et coordonnées DFCI des feux de forêt</title>
+    <meta name="description" content="Carte gratuite du carroyage DFCI sur fonds IGN : coordonnées DFCI de votre position, recherche d'un carré, cartes hors ligne et véhicules de votre équipe." />
+    <link rel="canonical" href="https://m.dfci-carto.fr/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="DFCI Carto" />
+    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:url" content="https://m.dfci-carto.fr/" />
+    <meta property="og:title" content="DFCI Carto – carte et coordonnées DFCI" />
+    <meta property="og:description" content="Carroyage DFCI des feux de forêt sur fonds IGN, coordonnées de votre position, cartes hors ligne. Gratuit, web, iPhone et Android." />
+    <meta property="og:image" content="https://m.dfci-carto.fr/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Logo DFCI Carto : carte et coordonnées DFCI des feux de forêt" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "DFCI Carto",
+        "url": "https://m.dfci-carto.fr/",
+        "description": "Carte du carroyage DFCI (Défense des Forêts Contre l'Incendie) sur fonds IGN : coordonnées DFCI de votre position, recherche d'un carré, cartes hors ligne et localisation des véhicules de votre équipe.",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Web, iOS, Android",
+        "inLanguage": "fr",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+        "author": { "@type": "Organization", "name": "Safe Pic Technologies" }
+      }
+    </script>
   </head>
   <body>
     <div id="splash" role="dialog" aria-label="DFCI Carto">
@@ -76,15 +104,40 @@
       <ul id="offline-zones"></ul>
     </dialog>
 
+    <dialog id="fleet" class="fullscreen" aria-labelledby="fleet-title">
+      <div class="fleet-head">
+        <h2 id="fleet-title">Véhicules</h2>
+        <button type="button" id="fleet-close" class="link">Fermer</button>
+      </div>
+      <p id="fleet-hint" class="hint"></p>
+      <ul id="fleet-list"></ul>
+    </dialog>
+
     <dialog id="vehicle">
       <form id="vehicle-form">
         <h2>Mon véhicule</h2>
-        <p>Les véhicules du même groupe se voient sur la carte. Un véhicule disparaît s'il ne s'est pas signalé depuis 15 minutes.</p>
+        <p id="vehicle-invite-notice" class="notice" hidden></p>
+        <p>Les véhicules du même groupe à moins de 20 km se voient sur la carte, à condition de partager leur position. Un véhicule disparaît s'il ne s'est pas signalé depuis 15 minutes.</p>
         <label for="vehicle-name">Nom du véhicule</label>
         <input id="vehicle-name" maxlength="40" autocomplete="off" placeholder="CCF Aubagne 2" />
-        <label for="vehicle-group">Code de groupe</label>
-        <input id="vehicle-group" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="à partager avec votre équipe" />
-        <label class="check"><input type="checkbox" id="vehicle-enabled" /> Signaler ma position toutes les minutes</label>
+        <label for="vehicle-group">Code de groupe (8 lettres)</label>
+        <div class="group-row">
+          <input id="vehicle-group" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="KILOALFA" />
+          <button type="button" id="vehicle-new-group" class="link">Nouveau code</button>
+        </div>
+        <p class="hint" id="vehicle-group-spell"></p>
+        <label class="check"><input type="checkbox" id="vehicle-enabled" /> Partager ma position avec ce groupe toutes les minutes</label>
+        <div class="notice share-warning" id="vehicle-share-warning" hidden>
+          <strong>En partageant votre position :</strong>
+          <ul>
+            <li>elle est envoyée toutes les minutes, avec le nom du véhicule et la précision GPS, et visible par <strong>toute personne qui connaît ce code</strong>, y compris quelqu'un qui l'aurait entendu à la radio ;</li>
+            <li>la position déclarée par chacun n'est pas vérifiée : la limite de 20 km ne protège pas d'une personne malveillante, qui peut aussi afficher de faux véhicules ;</li>
+            <li>utilisez <strong>un nouveau code à chaque intervention</strong> ;</li>
+            <li>vous voyez les autres véhicules du groupe à moins de 20 km, seulement tant que vous partagez ;</li>
+            <li>à l'arrêt du partage, votre véhicule reste affiché « parti » 2 minutes ; si l'appli est fermée ou sans réseau, il reste visible jusqu'à 15 minutes ;</li>
+            <li>les positions ne sont pas conservées au-delà de 15 minutes ; un journal technique (heure, adresse IP, nom du véhicule) est tenu pour retrouver l'auteur d'un abus.</li>
+          </ul>
+        </div>
         <label class="check"><input type="checkbox" id="vehicle-awake" /> Garder l'écran allumé pendant le signalement</label>
         <p class="hint" id="vehicle-awake-hint">L'appli doit rester ouverte : un téléphone en veille ne se signale plus. L'écran allumé consomme davantage de batterie.</p>
         <button type="button" id="vehicle-invite" class="link invite">Inviter mon équipe dans ce groupe</button>
@@ -95,6 +148,15 @@
         </div>
       </form>
     </dialog>
+
+    <noscript>
+      <h1>DFCI Carto – carte et coordonnées DFCI</h1>
+      <p>
+        Carte gratuite du carroyage DFCI (Défense des Forêts Contre l'Incendie) sur fonds de carte IGN : coordonnées
+        DFCI de votre position, recherche d'un carré, cartes hors ligne et véhicules de votre équipe. Activez JavaScript
+        pour utiliser la carte, ou lisez la page <a href="/a-propos.html">À propos de DFCI Carto</a>.
+      </p>
+    </noscript>
 
     <script type="module" src="/src/main.ts"></script>
   </body>
