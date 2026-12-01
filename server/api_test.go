@@ -497,3 +497,32 @@ func TestJournalDesEntreesEtSorties(t *testing.T) {
 		}
 	}
 }
+
+// Ligne de statistiques : véhicules et groupes actifs, entrées et refus depuis la
+// ligne précédente, sans donnée personnelle.
+func TestLigneDeStatistiques(t *testing.T) {
+	api, _ := newTestAPI()
+	api.store.maxGroupsPerIP = 1
+	var buf strings.Builder
+	api.journal = log.New(&buf, "", 0)
+	h := api.Routes()
+	sendSignal(t, h, tokenA, ipA, "KILOALFA", "CCF 1", lat0, lng0)
+	sendSignal(t, h, tokenB, ipB, "KILOALFA", "CCF 2", lat1, lng1)
+	sendSignal(t, h, tok(1), ipB, "KILOALFA", "CCF 3", lat1, lng1)
+	do(t, h, req{body: `{"group":""}`, token: tok(1), ip: ipB})                    // parti : ne compte plus
+	do(t, h, req{body: body("ZULUXRAY", "X", lat0, lng0), token: tok(2), ip: ipA}) // refus : quota de groupes
+	for range 301 {
+		do(t, h, req{method: "GET", path: "/api/v1/welcome", ip: "203.0.113.50"}) // 1 refus : excès de requêtes
+	}
+	buf.Reset()
+	api.LogStats()
+	api.LogStats()
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	want := []string{
+		"stats vehicules=2 groupes=1 entrees=3 refus_quota=1 refus_debit=1",
+		"stats vehicules=2 groupes=1 entrees=0 refus_quota=0 refus_debit=0",
+	}
+	if len(lines) != 2 || lines[0] != want[0] || lines[1] != want[1] {
+		t.Fatalf("statistiques inattendues:\n%s\nattendu:\n%s", buf.String(), strings.Join(want, "\n"))
+	}
+}

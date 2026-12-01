@@ -59,8 +59,12 @@ func main() {
 	go func() {
 		t := time.NewTicker(time.Minute)
 		defer t.Stop()
+		stats := time.NewTicker(5 * time.Minute)
+		defer stats.Stop()
 		for {
 			select {
+			case <-stats.C:
+				api.LogStats()
 			case <-t.C:
 				store.Purge()
 				for _, l := range []*Limiter{limits.Requests, limits.GroupChanges} {

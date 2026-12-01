@@ -204,6 +204,27 @@ func pruneTrail(trail []trailPoint, now time.Time) []trailPoint {
 	return kept
 }
 
+// Stats renvoie le nombre de véhicules actifs (signalés, ni partis ni expirés) et de
+// groupes qui en comptent au moins un.
+func (s *Store) Stats() (vehicles, groups int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	for _, members := range s.groups {
+		active := 0
+		for _, v := range members {
+			if !v.Left && now.Before(v.expires) {
+				active++
+			}
+		}
+		vehicles += active
+		if active > 0 {
+			groups++
+		}
+	}
+	return vehicles, groups
+}
+
 // Leave : le véhicule quitte son groupe courant (il y reste visible leaveDelay).
 func (s *Store) Leave(id string) {
 	s.mu.Lock()

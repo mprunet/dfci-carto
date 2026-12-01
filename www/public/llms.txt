@@ -1,0 +1,18 @@
+# DFCI Carto
+
+> Application gratuite qui affiche le carroyage DFCI (Défense des forêts contre l'incendie) sur les cartes IGN : coordonnées DFCI de sa position, convertisseur GPS ↔ DFCI, cartes hors ligne et localisation d'équipe entre véhicules. Fonctionne sur iPhone, Android et navigateur. Éditée par Safe Pic Technologies, code source sous licence EUPL-1.2.
+
+Application : https://m.dfci-carto.fr/ · Code source : https://github.com/mprunet/dfci-carto
+
+## Documentation
+
+- [Le carroyage DFCI](https://www.dfci-carto.fr/carroyage-dfci/) : lire une coordonnée DFCI comme KD40D8.4 ; carrés de 100 km, 20 km et 2 km, quarts de 1 km (1 = nord-ouest, 2 = nord-est, 3 = sud-est, 4 = sud-ouest), zone centrale .5 ; projection Lambert II étendu (NTF).
+- [Convertisseur GPS ↔ DFCI](https://www.dfci-carto.fr/convertisseur/) : degrés décimaux, degrés-minutes, degrés-minutes-secondes.
+- [Installation](https://www.dfci-carto.fr/installation/) : iPhone, Android, ordinateur, mode hors ligne.
+
+## Optional
+
+- [Présentation](https://www.dfci-carto.fr/presentation/index.html)
+- [Politique de confidentialité](https://www.dfci-carto.fr/confidentialite/) : la position n'est partagée qu'avec un groupe, à la demande ; positions effacées après 15 minutes.
+- [Mentions légales](https://www.dfci-carto.fr/mentions-legales/)
+- [Safe Pic Technologies](https://safepic.fr/) : éditeur, expertise en sécurité des systèmes d'information.

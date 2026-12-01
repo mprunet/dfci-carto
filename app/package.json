@@ -33,5 +33,7 @@
     "vitest": "^4.1.12"
   },
   "private": true,
-  "type": "module"
+  "type": "module",
+  "license": "EUPL-1.2",
+  "author": "Safe Pic Technologies (https://safepic.fr)"
 }

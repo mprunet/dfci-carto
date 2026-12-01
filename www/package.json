@@ -1,0 +1,25 @@
+{
+  "name": "dfci-carto-www",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Site institutionnel DFCI Carto (www.dfci-carto.fr)",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc && vite build",
+    "preview": "vite preview --host",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "proj4": "^2.23.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.12",
+    "@types/proj4": "^2.5.6",
+    "@types/node": "^26.6.11"
+  },
+  "license": "EUPL-1.2",
+  "author": "Safe Pic Technologies (https://safepic.fr)"
+}

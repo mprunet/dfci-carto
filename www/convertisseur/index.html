@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+<!--#head-->
+    <title>Convertir des coordonnées GPS en DFCI (et DFCI en GPS) – DFCI Carto</title>
+    <meta name="description" content="Convertisseur gratuit de coordonnées GPS en coordonnées DFCI, et d'un code DFCI en GPS. Degrés décimaux, degrés-minutes, degrés-minutes-secondes." />
+    <link rel="canonical" href="https://www.dfci-carto.fr/convertisseur/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://www.dfci-carto.fr/convertisseur/" />
+    <meta property="og:title" content="Convertir des coordonnées GPS en DFCI" />
+    <meta property="og:description" content="Coordonnées GPS → carré DFCI, et code DFCI → coordonnées GPS. Gratuit." />
+  </head>
+  <body data-page="convertisseur">
+<!--#header-->
+    <main class="wrap">
+      <h1>Convertir des coordonnées GPS en DFCI</h1>
+      <p class="lead">Passez d'une position GPS à un carré DFCI, ou d'un code DFCI à des coordonnées GPS.</p>
+
+      <h2>GPS → DFCI</h2>
+      <form id="gps-form" class="converter" novalidate>
+        <label for="gps-input">Coordonnées GPS</label>
+        <div class="row">
+          <input id="gps-input" autocomplete="off" spellcheck="false" placeholder="43.80000, 3.74500" />
+          <button type="submit" class="button">Convertir</button>
+          <button type="button" id="gps-here" class="button secondary">Ma position</button>
+        </div>
+        <p id="gps-error" class="error" role="alert"></p>
+        <div id="gps-result" class="result" hidden aria-live="polite"></div>
+      </form>
+
+      <h2>DFCI → GPS</h2>
+      <form id="dfci-form" class="converter" novalidate>
+        <label for="dfci-input">Code DFCI</label>
+        <div class="row">
+          <input id="dfci-input" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="KD40D8.4" />
+          <button type="submit" class="button">Convertir</button>
+        </div>
+        <p id="dfci-error" class="error" role="alert"></p>
+        <div id="dfci-result" class="result" hidden aria-live="polite"></div>
+      </form>
+
+      <h2>Formats acceptés</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Format</th><th>Exemple</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Degrés décimaux (latitude, longitude)</td><td><code>43.80000, 3.74500</code></td></tr>
+            <tr><td>Degrés-minutes décimales</td><td><code>N 43°48.000' E 003°44.700'</code></td></tr>
+            <tr><td>Degrés-minutes-secondes</td><td><code>43°48'00"N 3°44'42"E</code></td></tr>
+            <tr><td>Code DFCI</td><td><code>KD40D8</code>, <code>KD40D8.4</code>, <code>kd40 d84</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        À l'ouest du méridien de Greenwich (Landes, Gironde, Bretagne…), la longitude est négative en degrés décimaux,
+        ou suivie de <code>W</code> / <code>O</code>. Les degrés décimaux se collent tels quels dans Google Maps,
+        Plans, Waze ou le Géoportail.
+      </p>
+      <p>
+        Le calcul applique le changement de système géodésique NTF → WGS84 : le résultat correspond au carroyage
+        officiel de l'IGN. <a href="/carroyage-dfci/">Comment lire une coordonnée DFCI</a>.
+      </p>
+    </main>
+<!--#footer-->
+    <script type="module" src="/src/convertisseur.ts"></script>
+  </body>
+</html>

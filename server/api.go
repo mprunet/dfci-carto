@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 )
@@ -50,6 +51,16 @@ type API struct {
 	// journal : entrées et sorties de groupe, pour retrouver l'auteur d'un abus
 	// (heure, IP, véhicule, empreinte du groupe ; jamais les positions ni le code en clair).
 	journal *log.Logger
+	// Compteurs depuis la dernière ligne de statistiques (voir LogStats).
+	entries, quotaRefused, rateLimited atomic.Int64
+}
+
+// LogStats écrit une ligne de statistiques dans le journal et remet les compteurs à zéro :
+// véhicules et groupes actifs, entrées dans des groupes, refus (quota de groupes, excès de requêtes).
+func (a *API) LogStats() {
+	vehicles, groups := a.store.Stats()
+	a.logf("stats vehicules=%d groupes=%d entrees=%d refus_quota=%d refus_debit=%d",
+		vehicles, groups, a.entries.Swap(0), a.quotaRefused.Swap(0), a.rateLimited.Swap(0))
 }
 
 // groupFingerprint : empreinte du code de groupe pour le journal. Qui connaît le
@@ -112,6 +123,7 @@ func (a *API) corsOrigin(origin string) string {
 func (a *API) rateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !a.limits.Requests.Allow(a.clientIP(r)) {
+			a.rateLimited.Add(1)
 			tooMany(w)
 			return
 		}
@@ -195,6 +207,7 @@ func (a *API) signal(w http.ResponseWriter, r *http.Request) {
 
 	changing := req.Group != a.store.GroupOf(id)
 	if changing && !a.limits.GroupChanges.Allow(id) {
+		a.rateLimited.Add(1)
 		tooMany(w)
 		return
 	}
@@ -204,6 +217,7 @@ func (a *API) signal(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, ErrGroupQuota):
+		a.quotaRefused.Add(1)
 		tooMany(w)
 		return
 	case errors.Is(err, ErrServerFull) || errors.Is(err, ErrTooManyVehicles):
@@ -211,6 +225,7 @@ func (a *API) signal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if changing {
+		a.entries.Add(1)
 		a.logf("entree groupe=%s vehicule=%s nom=%q ip=%s", groupFingerprint(req.Group), id, req.Name, ip)
 	}
 	w.Header().Set("Cache-Control", "no-store")

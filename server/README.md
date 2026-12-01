@@ -82,6 +82,14 @@ des journaux du conteneur) est à fixer selon vos obligations légales.
 2026/11/30 21:10:14 entree groupe=09d6c7a69646 vehicule=3d235032c147f408 nom="CCF St Martin" ip=203.0.113.7
 ```
 
+Toutes les 5 minutes, une ligne de statistiques, sans donnée personnelle : véhicules actifs (partis exclus),
+groupes actifs, entrées dans des groupes, refus pour quota de groupes et pour excès de requêtes depuis la ligne
+précédente. Une hausse des refus signale un abus, ou des limites trop basses pendant un gros feu.
+
+```
+2026/11/30 21:15:00 stats vehicules=42 groupes=6 entrees=9 refus_quota=0 refus_debit=0
+```
+
 ## Sécurité
 
 - **Code de groupe** : 8 lettres majuscules, tiré au hasard par l'appli et dictable à la radio en alphabet

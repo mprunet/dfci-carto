@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+<!--#head-->
+    <title>Le carroyage DFCI expliqué : lire une coordonnée DFCI – DFCI Carto</title>
+    <meta name="description" content="Comment lire une coordonnée DFCI comme KD40D8.4 : carrés de 100 km, 20 km et 2 km, quarts de 1 km, zone centrale .5, projection Lambert II étendu." />
+    <link rel="canonical" href="https://www.dfci-carto.fr/carroyage-dfci/" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://www.dfci-carto.fr/carroyage-dfci/" />
+    <meta property="og:title" content="Le carroyage DFCI expliqué" />
+    <meta property="og:description" content="Lire une coordonnée DFCI : carrés de 100 km, 20 km, 2 km, quarts et zone .5." />
+  </head>
+  <body data-page="carroyage">
+<!--#header-->
+    <main class="wrap">
+      <h1>Le carroyage DFCI expliqué</h1>
+      <p class="lead">
+        Le carroyage DFCI (Défense des Forêts Contre l'Incendie) est une grille de référence qui permet de désigner
+        une zone par un code court, facile à dicter à la radio.
+      </p>
+
+      <h2>À quoi sert-il ?</h2>
+      <p>
+        Les sapeurs-pompiers, les forestiers et les comités communaux feux de forêts l'utilisent pour se localiser,
+        indiquer un départ de feu, positionner des moyens ou repérer des équipements (pistes, points d'eau). Le
+        carroyage figure sur les cartes DFCI et sur la couche « Carroyage DFCI » du Géoportail de l'IGN.
+      </p>
+
+      <h2>Comment est-il construit ?</h2>
+      <p>
+        La grille est tracée dans la projection <strong>Lambert II étendu</strong>. Elle découpe le territoire en
+        carrés emboîtés, du carré de 100 km au quart de 1 km. Chaque niveau ajoute un ou deux caractères au code.
+      </p>
+
+      <h2>Lire une coordonnée DFCI</h2>
+      <p>Exemple : <code>KD40D8.4</code></p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Partie</th><th>Carré</th><th>Signification</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>KD</code></td><td>100 km</td><td>Une lettre pour la colonne (d'ouest en est), une lettre pour la ligne (du sud au nord). Les lettres I et J ne sont pas utilisées.</td></tr>
+            <tr><td><code>40</code></td><td>20 km</td><td>Deux chiffres pairs (0, 2, 4, 6, 8) : la colonne puis la ligne dans le carré de 100 km.</td></tr>
+            <tr><td><code>D8</code></td><td>2 km</td><td>Une lettre (A à L, sans I ni J) pour la colonne, un chiffre (0 à 9) pour la ligne dans le carré de 20 km.</td></tr>
+            <tr><td><code>.4</code></td><td>1 km</td><td>Le quart du carré de 2 km : <code>.1</code> nord-ouest, <code>.2</code> nord-est, <code>.3</code> sud-est, <code>.4</code> sud-ouest.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>La zone centrale .5</h2>
+      <p>
+        <code>.5</code> désigne un carré de 1 km placé au centre du carré de 2 km (de 500 à 1 500 m de ses bords). Il
+        chevauche les quatre quarts : un point au centre d'un carré se désigne par le <code>.5</code>. Sur la carte de
+        l'IGN, les limites des quarts s'arrêtent d'ailleurs au bord de la zone .5.
+      </p>
+
+      <h2>Bien utiliser une coordonnée DFCI</h2>
+      <ul>
+        <li>Annoncez le niveau de précision utile : <code>KD40D8</code> (2 km) suffit souvent, <code>KD40D8.4</code> précise le quart.</li>
+        <li>À la radio, épelez les lettres en alphabet international : « Kilo Delta Quatre Zéro Delta Huit point Quatre ».</li>
+        <li>Vérifiez la précision de votre GPS : un téléphone localisé par le Wi-Fi ou les antennes peut se tromper de plusieurs centaines de mètres, donc de carré.</li>
+      </ul>
+
+      <h2>Une précision technique</h2>
+      <p class="note">
+        Le Lambert II étendu repose sur le système géodésique NTF, alors que le GPS et les cartes en ligne utilisent le
+        WGS84. Une application qui ignore ce changement de système décale toute la grille de 35 à 60 m selon la
+        région. DFCI Carto applique la conversion NTF → WGS84 : sa grille se superpose exactement au carroyage
+        officiel de l'IGN.
+      </p>
+
+      <div class="actions">
+        <a class="button" href="https://m.dfci-carto.fr/">Voir le carroyage sur la carte</a>
+        <a class="button secondary" href="/convertisseur/">Convertir des coordonnées</a>
+      </div>
+    </main>
+<!--#footer-->
+  </body>
+</html>
