@@ -2,9 +2,11 @@ import 'leaflet/dist/leaflet.css';
 import './style.css';
 import L from 'leaflet';
 import { Geolocation, type Position as GeoPosition } from '@capacitor/geolocation';
+import { App } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { decode, locate, toLatLng, type Cell } from './dfci';
 import { DfciGrid, GRID_MODES } from './grid';
-import { IgnTileLayer, LAYERS, MAX_TILES_PER_ZONE, deleteZone, downloadZone, estimateBytes, listZones, type IgnLayer } from './tiles';
+import { IgnTileLayer, LAYERS, MAX_TILES_PER_ZONE, MAX_TOTAL_BYTES, MAX_ZONE_BYTES, createZone, deleteZone, estimateBytes, fillZone, listZones, offlineMode, storedBytes, type IgnLayer, type Zone } from './tiles';
 import { GROUP_LENGTH, GROUP_RE, Vehicles, generateGroupCode, normalizeGroup, spellGroup, type RemoteVehicle } from './vehicles';
 import { bearing, distanceMeters, formatDecimal, formatDegreesMinutes, formatDistance, mapsUrl } from './coords';
 import { PUBLIC_URL } from './api';
@@ -118,7 +120,7 @@ $('search-form').onsubmit = (e) => {
   e.preventDefault();
   const cell = decode(searchInput.value);
   if (!cell) {
-    searchError.textContent = 'Code DFCI invalide (exemples : KD40D8, KD40D8.4)';
+    searchError.textContent = 'Coordonnée DFCI invalide (exemples : KD40D8, KD40D8.4)';
     return;
   }
   searchDialog.close();
@@ -153,9 +155,9 @@ const offlineName = $<HTMLInputElement>('offline-name');
 const offlinePhotos = $<HTMLInputElement>('offline-photos');
 const offlineRelief = $<HTMLInputElement>('offline-relief');
 const offlineStart = $<HTMLButtonElement>('offline-start');
-const offlineProgress = $<HTMLProgressElement>('offline-progress');
 const offlineZones = $('offline-zones');
 let downloadAbort: AbortController | null = null;
+let runningZoneId = '';
 
 const mb = (bytes: number) => (bytes < 1e6 ? '< 1 Mo' : `${Math.round(bytes / 1e6)} Mo`);
 
@@ -163,13 +165,21 @@ function offlineLayers(): IgnLayer[] {
   return [LAYERS.plan, ...(offlinePhotos.checked ? [LAYERS.photos] : []), ...(offlineRelief.checked ? [LAYERS.shadow] : [])];
 }
 
-function updateEstimate(): void {
-  const { tiles, bytes } = estimateBytes(map.getBounds(), offlineLayers());
-  const tooBig = tiles > MAX_TILES_PER_ZONE;
+async function updateEstimate(): Promise<void> {
+  const bounds = map.getBounds();
+  const { tiles, bytes } = estimateBytes(bounds, offlineLayers());
+  const km = (a: L.LatLng, b: L.LatLng) => Math.round(map.distance(a, b) / 1000);
+  const size = `${km(bounds.getSouthWest(), bounds.getSouthEast())} × ${km(bounds.getSouthWest(), bounds.getNorthWest())} km`;
+  const used = await storedBytes();
+  const tooBig = tiles > MAX_TILES_PER_ZONE || bytes > MAX_ZONE_BYTES;
+  const noRoom = used + bytes > MAX_TOTAL_BYTES;
   offlineEstimate.textContent = tooBig
-    ? `Zone trop grande (${tiles} tuiles) : zoomez sur votre secteur.`
-    : `Zone affichée : ${tiles} tuiles, environ ${mb(bytes)}.`;
-  offlineStart.disabled = tooBig || downloadAbort !== null;
+    ? `Zone de ${size}, trop grande : zoomez sur votre secteur (environ 20 × 20 km au plus).`
+    : noRoom
+      ? `Plus de place (${mb(used)} déjà enregistrés sur ${mb(MAX_TOTAL_BYTES)}) : supprimez une zone.`
+      : `Zone affichée : ${size}, environ ${mb(bytes)}.`;
+  offlineEstimate.classList.toggle('error', tooBig || noRoom);
+  offlineStart.disabled = tooBig || noRoom || downloadAbort !== null;
 }
 
 async function renderZones(): Promise<void> {
@@ -187,62 +197,146 @@ async function renderZones(): Promise<void> {
           map.fitBounds(zone.bounds);
         };
         const info = document.createElement('small');
-        info.textContent = `${mb(zone.bytes)} · ${new Date(zone.created).toLocaleDateString('fr-FR')}`;
+        info.textContent =
+          zone.complete === false
+            ? `incomplète${zone.id === runningZoneId ? ' (en cours)' : ''} · ${new Date(zone.created).toLocaleDateString('fr-FR')}`
+            : `${mb(zone.bytes)} · ${new Date(zone.created).toLocaleDateString('fr-FR')}`;
         const del = document.createElement('button');
         del.className = 'link danger';
         del.textContent = 'Supprimer';
         del.onclick = async () => {
           await deleteZone(zone.id);
           renderZones();
+          void updateEstimate(); // place libérée
         };
-        li.append(go, info, del);
+        li.append(go, info);
+        if (zone.complete === false && downloadAbort === null) {
+          const resume = document.createElement('button');
+          resume.className = 'link';
+          resume.textContent = 'Reprendre';
+          resume.onclick = () => void runDownload(zone);
+          li.append(resume);
+        }
+        li.append(del);
         return li;
       }),
   );
   if (!zones.length) offlineZones.innerHTML = '<li><small>Aucune zone enregistrée.</small></li>';
+  $('offline-used').textContent = zones.length ? `· ${mb(await storedBytes())} sur ${mb(MAX_TOTAL_BYTES)}` : '';
 }
 
 $('offline-btn').onclick = () => {
-  const c = map.getCenter();
-  const here = locate(c.lat, c.lng);
-  offlineName.value = here ? `Secteur ${here.code.slice(0, 4)}` : 'Ma zone';
-  updateEstimate();
+  // Nom proposé : carrés DFCI de 2 km des coins nord-ouest et sud-est de la zone (modifiable)
+  const bounds = map.getBounds();
+  const nw = locate(bounds.getNorth(), bounds.getWest());
+  const se = locate(bounds.getSouth(), bounds.getEast());
+  const first = nw?.code.slice(0, 6);
+  const last = se?.code.slice(0, 6);
+  offlineName.value = first && last ? (first === last ? first : `${first} → ${last}`) : 'Ma zone';
+  void updateEstimate();
   renderZones();
   offlineDialog.showModal();
 };
 offlinePhotos.onchange = offlineRelief.onchange = updateEstimate;
 $('offline-close').onclick = () => offlineDialog.close();
 
-offlineStart.onclick = async () => {
-  downloadAbort = new AbortController();
-  offlineStart.disabled = true;
-  offlineProgress.hidden = false;
-  offlineProgress.value = 0;
-  $('offline-cancel').hidden = false;
+// Mode hors ligne : la carte ne montre que les zones enregistrées (le reste reste vide)
+const offlineModeBox = $<HTMLInputElement>('offline-mode');
+const offlineBadge = $<HTMLButtonElement>('offline-badge');
+function setOfflineMode(on: boolean): void {
+  offlineMode.enabled = on;
+  offlineModeBox.checked = on;
+  offlineBadge.hidden = !on;
   try {
-    await downloadZone(
-      offlineName.value.trim() || 'Ma zone',
-      map.getBounds(),
-      offlineLayers(),
-      (done, total) => {
-        offlineProgress.max = total;
-        offlineProgress.value = done;
-        offlineEstimate.textContent = `Téléchargement : ${done} / ${total} tuiles`;
+    localStorage.setItem('dfci.offlineMode', on ? '1' : '');
+  } catch {
+    /* stockage indisponible : réglage non retenu */
+  }
+  map.eachLayer((l) => {
+    if (l instanceof IgnTileLayer) l.redraw();
+  });
+}
+offlineModeBox.onchange = () => setOfflineMode(offlineModeBox.checked);
+offlineBadge.onclick = () => $('offline-btn').click();
+try {
+  if (localStorage.getItem('dfci.offlineMode')) setOfflineMode(true);
+} catch {
+  /* stockage indisponible */
+}
+
+// --- Téléchargement en cours ---
+// Progression et « Arrêter » dans la fenêtre « Cartes hors ligne » ; fenêtre fermée, une simple pastille
+// en bas de la carte (⬇ 17 %) la rouvre. Les tuiles sont enregistrées au fil de l'eau : appli fermée,
+// réseau perdu ou « Arrêter », la zone reste « incomplète » et se reprend depuis la liste des zones
+// (un point orange sur le bouton ⬇ le signale).
+const downloadPill = $<HTMLButtonElement>('download-pill');
+const downloadPct = $('download-pct');
+const offlineRunning = $('offline-running');
+const downloadText = $('download-text');
+const downloadProgress = $<HTMLProgressElement>('download-progress');
+const offlineStop = $<HTMLButtonElement>('offline-stop');
+downloadPill.onclick = () => $('offline-btn').click();
+offlineStop.onclick = () => downloadAbort?.abort();
+
+async function markPending(): Promise<void> {
+  const zones = await listZones().catch(() => []);
+  $('offline-btn').classList.toggle('pending', !downloadAbort && zones.some((z) => z.complete === false));
+}
+
+async function runDownload(zone: Zone): Promise<void> {
+  if (downloadAbort) return;
+  const abort = new AbortController();
+  downloadAbort = abort;
+  runningZoneId = zone.id;
+  $('offline-btn').classList.remove('pending');
+  offlineRunning.hidden = false;
+  offlineStop.hidden = false;
+  offlineStart.disabled = true;
+  downloadPill.hidden = false;
+  downloadPct.textContent = '';
+  downloadText.textContent = `« ${zone.name} » : préparation…`;
+  if (offlineDialog.open) renderZones();
+  try {
+    await fillZone(
+      zone,
+      (d, total) => {
+        const pct = Math.round((100 * d) / total);
+        downloadProgress.max = total;
+        downloadProgress.value = d;
+        downloadText.textContent = `« ${zone.name} » : ${pct} %`;
+        downloadPct.textContent = `${pct} %`;
       },
-      downloadAbort.signal,
+      abort.signal,
     );
     toast('Zone disponible hors ligne');
   } catch (e) {
-    if ((e as Error).name !== 'AbortError') alertInDialog(offlineEstimate, (e as Error).message);
+    toast((e as Error).name === 'AbortError' ? 'Téléchargement arrêté : reprise possible' : (e as Error).message);
   } finally {
     downloadAbort = null;
-    offlineProgress.hidden = true;
-    $('offline-cancel').hidden = true;
-    renderZones();
-    if (!offlineEstimate.classList.contains('error')) updateEstimate();
+    runningZoneId = '';
+    offlineRunning.hidden = true;
+    offlineStop.hidden = true;
+    downloadPill.hidden = true;
+    void markPending();
+    if (offlineDialog.open) {
+      renderZones();
+      void updateEstimate();
+    }
+  }
+}
+
+offlineStart.onclick = async () => {
+  try {
+    const zone = await createZone(offlineName.value.trim() || 'Ma zone', map.getBounds(), offlineLayers());
+    void runDownload(zone);
+  } catch (e) {
+    alertInDialog(offlineEstimate, (e as Error).message);
   }
 };
-$('offline-cancel').onclick = () => downloadAbort?.abort();
+
+// Au lancement : zone restée incomplète (appli fermée en route) → point orange sur ⬇ ; la reprise se
+// fait depuis la liste des zones, jamais d'office (pas de téléchargement surprise sur la 4G)
+void markPending();
 
 function alertInDialog(el: HTMLElement, message: string): void {
   el.textContent = message;
@@ -264,16 +358,16 @@ const vehicleAwake = $<HTMLInputElement>('vehicle-awake');
 
 if (!keepAwakeSupported) {
   vehicleAwake.disabled = true;
-  $('vehicle-awake-hint').textContent =
-    "Ce navigateur ne peut pas garder l'écran allumé : réglez la mise en veille du téléphone sur 10 min ou plus, sinon le signalement s'arrête quand l'écran s'éteint.";
+  const hint = $('vehicle-awake-hint');
+  hint.textContent = "Impossible dans ce navigateur : réglez la mise en veille sur 10 min ou plus, sinon le partage s'arrête écran éteint.";
+  hint.hidden = false;
 }
 
 const applyKeepAwake = () => setKeepAwake(vehicles.settings.enabled && vehicles.settings.keepAwake);
 applyKeepAwake();
 const vehicleError = $('vehicle-error');
 const vehicleSpell = $('vehicle-group-spell');
-const shareWarning = $('vehicle-share-warning');
-const inviteNotice = $('vehicle-invite-notice');
+const shareHint = $('vehicle-share-hint');
 
 function updateGroupHelp(): void {
   const code = normalizeGroup(vehicleGroup.value);
@@ -282,25 +376,21 @@ function updateGroupHelp(): void {
       ? `À la radio : ${spellGroup(code)}`
       : code
         ? `${code.length} lettre${code.length > 1 ? 's' : ''} sur ${GROUP_LENGTH}`
-        : 'Créez un nouveau code, ou saisissez celui reçu de votre équipe.';
-  shareWarning.hidden = !vehicleEnabled.checked;
+        : 'Créez un code, ou saisissez celui de votre équipe.';
+  shareHint.hidden = !vehicleEnabled.checked;
+  noShareConfirmed = false; // une modification relance l'avertissement « sans partage »
+  vehicleError.textContent = '';
 }
+let noShareConfirmed = false;
 
-/** Ouvre la fenêtre « Mon véhicule » ; invitedGroup : arrivée par un lien d'invitation. */
-function openVehicleDialog(invitedGroup?: string): void {
+// Le titre reçoit le focus à l'ouverture (autofocus) : sinon le premier champ le prend et le
+// clavier recouvre la fenêtre avant même que l'on ait lu quoi que ce soit.
+function openVehicleDialog(): void {
   vehicleName.value = vehicles.settings.name;
-  vehicleGroup.value = invitedGroup ?? vehicles.settings.group;
-  // Une invitation ne coche jamais le partage : c'est à la personne de le décider
-  vehicleEnabled.checked = invitedGroup ? false : vehicles.settings.enabled;
+  vehicleGroup.value = vehicles.settings.group;
+  vehicleEnabled.checked = vehicles.settings.enabled;
   vehicleAwake.checked = vehicles.settings.keepAwake;
   vehicleError.textContent = '';
-  inviteNotice.hidden = !invitedGroup;
-  if (invitedGroup) {
-    inviteNotice.textContent =
-      `Vous êtes invité dans le groupe ${invitedGroup} (${spellGroup(invitedGroup)}). ` +
-      'Si vous cochez « Partager ma position », votre position sera envoyée toutes les minutes et visible ' +
-      "par tous les membres de ce groupe. N'acceptez que si vous connaissez la personne qui vous a envoyé ce lien.";
-  }
   updateGroupHelp();
   vehicleDialog.showModal();
 }
@@ -312,8 +402,11 @@ vehicleGroup.oninput = () => {
   updateGroupHelp();
 };
 vehicleEnabled.onchange = updateGroupHelp;
+// Créer un groupe, c'est vouloir s'en servir : le partage est coché (geste de l'utilisateur dans sa
+// propre fenêtre, pas un lien reçu ; il peut le décocher avant d'enregistrer)
 $('vehicle-new-group').onclick = () => {
   vehicleGroup.value = generateGroupCode();
+  vehicleEnabled.checked = true;
   updateGroupHelp();
 };
 
@@ -339,12 +432,63 @@ inviteButton.onclick = async () => {
   }
 };
 
-// #groupe=CODE (le fragment n'est pas envoyé au serveur, donc absent de ses journaux)
-const invitedParam = new URLSearchParams(location.hash.slice(1)).get('groupe');
-if (invitedParam !== null) {
+// Lien d'invitation reçu (#groupe=CODE ; le fragment n'est pas envoyé au serveur, donc absent de ses
+// journaux). Ouvrir un lien ne partage JAMAIS rien : la fenêtre pose la question, et seul le bouton
+// « Partager ma position », touché par la personne, active le partage.
+const inviteDialog = $<HTMLDialogElement>('invite');
+const inviteName = $<HTMLInputElement>('invite-name');
+const inviteNameRow = $('invite-name-row');
+const inviteError = $('invite-error');
+let invitedGroup = '';
+
+function openInvite(hash: string): void {
+  const invitedParam = new URLSearchParams(hash.replace(/^#/, '')).get('groupe');
+  if (invitedParam === null) return;
+  const group = normalizeGroup(invitedParam);
+  if (!GROUP_RE.test(group)) return;
+  if (group === vehicles.settings.group && vehicles.settings.enabled) {
+    toast(`Vous partagez déjà votre position avec le groupe ${group}`);
+    return;
+  }
+  invitedGroup = group;
+  $('invite-group').textContent = `Groupe ${group}`;
+  $('invite-spell').textContent = spellGroup(group);
+  inviteName.value = vehicles.settings.name;
+  inviteNameRow.hidden = !!vehicles.settings.name; // nom demandé seulement s'il n'a jamais été saisi
+  inviteError.textContent = '';
+  if (vehicleDialog.open) vehicleDialog.close();
+  inviteDialog.showModal();
+}
+$('invite-no').onclick = () => inviteDialog.close();
+$('invite-form').onsubmit = (e) => {
+  e.preventDefault();
+  const name = inviteName.value.trim();
+  if (!name) {
+    inviteNameRow.hidden = false;
+    inviteError.textContent = 'Indiquez le nom du véhicule.';
+    inviteName.focus();
+    return;
+  }
+  vehicles.save({ name, group: invitedGroup, enabled: true, keepAwake: vehicles.settings.keepAwake });
+  applyKeepAwake();
+  inviteDialog.close();
+  toast(`Position partagée avec le groupe ${invitedGroup}`);
+};
+if (location.hash.includes('groupe=')) {
+  const hash = location.hash;
   history.replaceState(null, '', location.pathname);
-  const invitedGroup = normalizeGroup(invitedParam);
-  if (GROUP_RE.test(invitedGroup) && invitedGroup !== vehicles.settings.group) openVehicleDialog(invitedGroup);
+  openInvite(hash);
+}
+// Applis iOS / Android : le lien d'invitation (https://m.dfci-carto.fr/#groupe=…) ouvre l'appli installée
+// (Universal Links / App Links) au lieu du site ; l'adresse arrive ici, appli lancée ou déjà ouverte.
+if (Capacitor.isNativePlatform()) {
+  void App.addListener('appUrlOpen', ({ url }) => {
+    try {
+      openInvite(new URL(url).hash);
+    } catch {
+      /* adresse mal formée : ignorée */
+    }
+  });
 }
 $('vehicle-form').onsubmit = (e) => {
   e.preventDefault();
@@ -358,9 +502,19 @@ $('vehicle-form').onsubmit = (e) => {
     vehicleError.textContent = 'Indiquez le nom du véhicule et le code de groupe pour vous signaler.';
     return;
   }
+  // Un code sans partage ne montre rien : on le dit au lieu de laisser croire à une panne
+  if (group && !vehicleEnabled.checked && !noShareConfirmed) {
+    vehicleError.textContent =
+      'Position non partagée : vous ne verrez pas les véhicules du groupe et ils ne vous verront pas. ' +
+      'Cochez « Partager ma position », ou touchez Enregistrer à nouveau pour continuer sans partager.';
+    noShareConfirmed = true;
+    vehicleEnabled.parentElement?.scrollIntoView({ block: 'center' });
+    return;
+  }
   vehicles.save({ name, group, enabled: vehicleEnabled.checked, keepAwake: vehicleAwake.checked });
   applyKeepAwake();
   vehicleDialog.close();
+  if (group) toast(vehicleEnabled.checked ? `Position partagée avec le groupe ${group}` : 'Position non partagée');
 };
 
 // --- Géolocalisation ---
@@ -373,8 +527,26 @@ let marker: L.CircleMarker | null = null;
 let accuracyCircle: L.Circle | null = null;
 let lastFix: GeoPosition | null = null;
 let following = true;
+let centered = false; // premier centrage fait (le seul qui impose un zoom minimal)
+let autoMove = false; // déplacement fait par le suivi de position, pas par l'utilisateur
 
+// Le suivi s'arrête dès que l'utilisateur déplace OU zoome la carte (pincement, molette, boutons) :
+// sinon chaque nouvelle position le recentrait et le ramenait au zoom 14. Le bouton de
+// localisation le relance.
 map.on('dragstart', () => (following = false));
+map.on('zoomstart', () => {
+  if (!autoMove) following = false;
+});
+
+// Sans animation : l'événement zoomstart part pendant l'appel, quand autoMove est encore vrai
+function follow(latlng: L.LatLngExpression, zoom: number): void {
+  autoMove = true;
+  try {
+    map.setView(latlng, zoom, { animate: false });
+  } finally {
+    autoMove = false;
+  }
+}
 
 function onPosition(fix: GeoPosition | null, err?: unknown): void {
   if (err || !fix) {
@@ -395,7 +567,11 @@ function onPosition(fix: GeoPosition | null, err?: unknown): void {
     accuracyCircle!.setLatLng(latlng).setRadius(accuracy);
   }
   renderPosition();
-  if (following) map.setView(latlng, Math.max(map.getZoom(), 14));
+  if (following) {
+    // Zoom imposé au premier centrage seulement ; ensuite le zoom choisi est conservé
+    follow(latlng, centered ? map.getZoom() : Math.max(map.getZoom(), 14));
+    centered = true;
+  }
 }
 
 function renderPosition(): void {
@@ -542,7 +718,7 @@ $('fleet-close').onclick = () => fleetDialog.close();
 
 locateButton.onclick = () => {
   following = true;
-  if (lastFix) map.setView([lastFix.coords.latitude, lastFix.coords.longitude], Math.max(map.getZoom(), 14));
+  if (lastFix) follow([lastFix.coords.latitude, lastFix.coords.longitude], Math.max(map.getZoom(), 14));
   else toast('Recherche de la position…');
 };
 
@@ -552,6 +728,27 @@ async function startGeolocation(): Promise<void> {
   } catch (err) {
     onPosition(null, err);
   }
+}
+
+// --- Mise à jour de l'appli web (service worker) ---
+// Le service worker sert la version en cache (hors ligne) et installe la nouvelle en arrière-plan ;
+// elle prend la main aussitôt (skipWaiting, clientsClaim) mais la page affichée reste l'ancienne.
+// On le signale au lieu de recharger d'office : pas de carte qui se recharge en pleine intervention.
+// Sans objet dans les applis iOS / Android : le site y est intégré, il vient avec chaque version.
+if ('serviceWorker' in navigator && !Capacitor.isNativePlatform()) {
+  const banner = $<HTMLButtonElement>('update-banner');
+  banner.onclick = () => location.reload();
+  let controlled = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (controlled) banner.hidden = false; // premier contrôle (première visite) : rien à signaler
+    controlled = true;
+  });
+  // Recherche d'une nouvelle version au retour sur l'onglet ou dans l'appli, et toutes les heures
+  const checkUpdate = () => void navigator.serviceWorker.getRegistration().then((r) => r?.update()).catch(() => {});
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkUpdate();
+  });
+  setInterval(checkUpdate, 60 * 60 * 1000);
 }
 
 // --- Démarrage ---

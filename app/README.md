@@ -20,10 +20,10 @@ Site : [m.dfci-carto.fr](https://m.dfci-carto.fr).
   - Chaque téléphone a un jeton secret ; les autres ne voient qu'un identifiant public.
   - Sur la carte : points rouges, gris si muets depuis plus de 5 minutes ou « partis » (sortis du groupe ou
     éloignés, affichés encore 2 minutes) ; nom, carré et ancienneté en touchant le point.
-  - « Inviter mon équipe » partage un lien `#groupe=…` : il pré-remplit le code, prévient que la position sera
-    partagée et ne coche jamais le partage à la place de l'utilisateur.
-  - Un encadré explique au pompier, au moment de partager, qui voit sa position, ce qui est conservé et le
-    journal tenu par le serveur.
+  - « Inviter mon équipe » partage un lien `#groupe=…`. À l'ouverture, une fenêtre « Invitation » pose une seule
+    question, « Partager ma position » ou « Non merci » : ouvrir le lien ne partage rien à lui seul.
+  - Au moment de partager, une ligne dit qui voit la position et combien de temps elle reste, avec un lien vers
+    la politique de confidentialité. Les fenêtres n'ouvrent pas le clavier d'elles-mêmes.
   - Pendant le signalement l'écran reste allumé (option), car un téléphone en veille ne se signale plus.
 - **Page Véhicules** : en touchant le bandeau du bas. Ma position en tête, puis les véhicules du plus proche au
   plus éloigné : carré DFCI, degrés décimaux (copier / ouvrir dans Google Maps), degrés-minutes décimales,

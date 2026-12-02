@@ -32,10 +32,14 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Garde en cache les tuiles IGN déjà vues : utile en forêt sans réseau
+        // Garde en cache les tuiles IGN déjà VUES (balises <img> de la carte) : utile en forêt sans réseau.
+        // Les téléchargements de zones (fetch, destination vide) passent à côté : ils vont dans IndexedDB,
+        // et les faire transiter par ce cache (3 000 entrées, comptabilité d'expiration) les ralentissait
+        // fortement tout en évinçant les tuiles vues.
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/data\.geopf\.fr\/wmts/,
+            urlPattern: ({ url, request }) =>
+              url.origin === 'https://data.geopf.fr' && url.pathname === '/wmts' && request.destination === 'image',
             handler: 'StaleWhileRevalidate',
             options: {
               cacheName: 'ign-tiles',

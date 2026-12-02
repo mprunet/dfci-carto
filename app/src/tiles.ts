@@ -31,7 +31,58 @@ export const LAYERS = {
 /** Niveaux téléchargés : au zoom 15 un quart DFCI de 1 km fait ~300 px. */
 export const OFFLINE_MIN_ZOOM = 6;
 export const OFFLINE_MAX_ZOOM = 15;
-export const MAX_TILES_PER_ZONE = 40000;
+/**
+ * Plafonds : une zone ≈ un secteur d'intervention (20 × 20 km tout coché ≈ 2 500 tuiles, 80 Mo), pas un
+ * département ni la France. Sans eux, un geste maladroit lançait des Go de téléchargement, sur la 4G
+ * de l'utilisateur et sur la Géoplateforme IGN.
+ */
+export const MAX_TILES_PER_ZONE = 3000;
+export const MAX_ZONE_BYTES = 120e6; // Mo décimaux, comme les tailles affichées
+export const MAX_TOTAL_BYTES = 500e6;
+/**
+ * Une tuile IGN met 0,1 à 0,6 s à arriver (mesuré) : à 2 requêtes à la fois, 366 tuiles prenaient près
+ * d'une minute. 6 à la fois (≈ 20 à 30 par seconde) ; si la Géoplateforme répond 429 / 503 (débit
+ * dépassé), pause puis nouvel essai. Aucune limite n'est publiée pour le WMTS ; les autres services de
+ * la Géoplateforme sont plafonnés entre 5 et 40 requêtes par seconde et par adresse IP.
+ */
+const DOWNLOAD_CONCURRENCY = 8;
+/** Une tuile que l'IGN calcule à la demande peut mettre 20 s (mesuré) : abandonnée à 10 s, retentée en fin de liste. */
+const TILE_TIMEOUT_MS = 10_000;
+/** Tuiles écrites par transaction IndexedDB : une transaction par tuile ralentit nettement les téléphones. */
+const WRITE_BATCH = 25;
+const MAX_RETRIES = 4;
+
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => (clearTimeout(t), resolve()), { once: true });
+  });
+
+/** Télécharge une tuile, en patientant si l'IGN signale un débit trop élevé. */
+async function fetchTile(url: string, signal: AbortSignal): Promise<Blob> {
+  for (let attempt = 0; ; attempt++) {
+    // Délai par tuile, combiné à l'arrêt demandé (AbortSignal.any n'existe qu'à partir d'iOS 17.4)
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), TILE_TIMEOUT_MS);
+    const stop = () => ctl.abort();
+    signal.addEventListener('abort', stop, { once: true });
+    let res: Response;
+    try {
+      res = await fetch(url, { signal: ctl.signal });
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', stop);
+    }
+    if (res.ok) return res.blob();
+    if ((res.status === 429 || res.status === 503) && attempt < MAX_RETRIES) {
+      const retryAfter = Number(res.headers.get('Retry-After'));
+      await sleep(retryAfter > 0 ? retryAfter * 1000 : 2000 * 2 ** attempt, signal);
+      if (signal.aborted) throw new DOMException('Téléchargement annulé', 'AbortError');
+      continue;
+    }
+    throw new Error(String(res.status));
+  }
+}
 
 export function tileUrl(layer: IgnLayer, z: number, x: number, y: number): string {
   return (
@@ -50,6 +101,10 @@ export interface Zone {
   layers: string[];
   urls: string[];
   bytes: number;
+  /** false tant que le téléchargement n'est pas allé au bout : la zone peut être reprise. Absent = terminée (anciennes zones). */
+  complete?: boolean;
+  /** Taille estimée à la création, comptée tant que la zone est incomplète. */
+  estimate?: number;
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -85,6 +140,11 @@ async function getTile(url: string): Promise<Blob | undefined> {
 }
 
 export const listZones = () => run<Zone[]>('zones', 'readonly', (s) => s.getAll());
+
+/** Place occupée par les zones enregistrées (les tuiles communes à deux zones comptent deux fois : majorant). */
+export async function storedBytes(): Promise<number> {
+  return (await listZones().catch(() => [])).reduce((sum, z) => sum + (z.complete === false ? (z.estimate ?? 0) : z.bytes), 0);
+}
 
 export async function deleteZone(id: string): Promise<void> {
   const zones = await listZones();
@@ -134,48 +194,17 @@ export function estimateBytes(bounds: L.LatLngBounds, layers: IgnLayer[]): { til
   return { tiles, bytes };
 }
 
-export async function downloadZone(
-  name: string,
-  bounds: L.LatLngBounds,
-  layers: IgnLayer[],
-  onProgress: (done: number, total: number) => void,
-  signal: AbortSignal,
-): Promise<Zone> {
+/**
+ * Crée la zone AVANT de télécharger, marquée incomplète : si l'appli est fermée ou le réseau perdu en
+ * route, elle reste listée et se reprend là où elle en était (les tuiles reçues sont déjà enregistrées).
+ */
+export async function createZone(name: string, bounds: L.LatLngBounds, layers: IgnLayer[]): Promise<Zone> {
   const urls = zoneTiles(bounds, layers);
-  if (urls.length > MAX_TILES_PER_ZONE) throw new Error('Zone trop grande, zoomez davantage');
+  const { bytes: estimate } = estimateBytes(bounds, layers);
+  if (urls.length > MAX_TILES_PER_ZONE || estimate > MAX_ZONE_BYTES) throw new Error('Zone trop grande, zoomez davantage');
+  if ((await storedBytes()) + estimate > MAX_TOTAL_BYTES) throw new Error('Plus de place : supprimez une zone enregistrée');
   // Demande au navigateur de ne pas effacer ces données sous pression de stockage
   await navigator.storage?.persist?.().catch(() => false);
-
-  let next = 0;
-  let done = 0;
-  let bytes = 0;
-  const failed: string[] = [];
-  const worker = async () => {
-    while (next < urls.length && !signal.aborted) {
-      const url = urls[next++];
-      const existing = await getTile(url);
-      if (existing) {
-        bytes += existing.size;
-      } else {
-        try {
-          const res = await fetch(url, { signal });
-          if (!res.ok) throw new Error(String(res.status));
-          const blob = await res.blob();
-          await run('tiles', 'readwrite', (s) => s.put(blob, url));
-          bytes += blob.size;
-        } catch (e) {
-          if (signal.aborted) return;
-          failed.push(url);
-        }
-      }
-      onProgress(++done, urls.length);
-    }
-  };
-  await Promise.all(Array.from({ length: 4 }, worker));
-  if (signal.aborted) throw new DOMException('Téléchargement annulé', 'AbortError');
-  // Tolère quelques tuiles absentes (mer, hors couverture IGN)
-  if (failed.length > urls.length * 0.05) throw new Error(`${failed.length} tuiles n'ont pas pu être téléchargées`);
-
   const zone: Zone = {
     id: String(Date.now()),
     name,
@@ -185,16 +214,87 @@ export async function downloadZone(
       [bounds.getNorth(), bounds.getEast()],
     ],
     layers: layers.map((l) => l.id),
-    urls: urls.filter((u) => !failed.includes(u)),
-    bytes,
+    urls,
+    bytes: 0,
+    complete: false,
+    estimate,
   };
   await run('zones', 'readwrite', (s) => s.put(zone));
   return zone;
 }
 
+/** Télécharge les tuiles manquantes de la zone (premier passage ou reprise), puis la marque terminée. */
+export async function fillZone(zone: Zone, onProgress: (done: number, total: number) => void, signal: AbortSignal): Promise<Zone> {
+  const urls = zone.urls;
+  // Tuiles déjà enregistrées (passage précédent, ou autre zone qui se chevauche) : jamais redemandées
+  const stored = new Set((await run('tiles', 'readonly', (s) => s.getAllKeys())) as string[]);
+  let done = 0;
+  const failed: string[] = [];
+  const todo: string[] = [];
+  for (const url of urls) {
+    if (stored.has(url)) done++;
+    else todo.push(url);
+  }
+  onProgress(done, urls.length);
+
+  let pending: [string, Blob][] = [];
+  const flush = async () => {
+    if (!pending.length) return;
+    const batch = pending;
+    pending = [];
+    const tx = (await db()).transaction('tiles', 'readwrite');
+    const store = tx.objectStore('tiles');
+    for (const [url, blob] of batch) store.put(blob, url);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = tx.onabort = () => reject(tx.error);
+    });
+  };
+
+  let next = 0;
+  const retried = new Set<string>();
+  const worker = async () => {
+    while (next < todo.length && !signal.aborted) {
+      const url = todo[next++];
+      try {
+        pending.push([url, await fetchTile(url, signal)]);
+        if (pending.length >= WRITE_BATCH) await flush();
+      } catch {
+        if (signal.aborted) return;
+        // Tuile lente ou en erreur : une seconde chance en fin de liste, sans bloquer les autres
+        if (!retried.has(url)) {
+          retried.add(url);
+          todo.push(url);
+          continue;
+        }
+        failed.push(url);
+      }
+      onProgress(++done, urls.length);
+    }
+  };
+  await Promise.all(Array.from({ length: DOWNLOAD_CONCURRENCY }, worker));
+  await flush(); // même interrompu : ce qui est reçu est gardé pour la reprise
+  if (signal.aborted) throw new DOMException('Téléchargement interrompu', 'AbortError');
+  // Tolère quelques tuiles absentes (mer, hors couverture IGN) ; au-delà, la zone reste à reprendre
+  if (failed.length > urls.length * 0.05) throw new Error(`${failed.length} tuiles n'ont pas pu être téléchargées : reprenez plus tard`);
+
+  let bytes = 0;
+  for (const url of urls) bytes += (await getTile(url))?.size ?? 0;
+  const finished: Zone = { ...zone, bytes, complete: true };
+  await run('zones', 'readwrite', (s) => s.put(finished));
+  return finished;
+}
+
 // --- Calque Leaflet ---
 
 type Done = L.DoneCallback;
+
+/**
+ * Mode hors ligne : la carte n'affiche que ce qui est enregistré sur l'appareil (zones téléchargées),
+ * sans aucune requête réseau. Ce qui manque reste vide : on voit exactement ce qui sera disponible
+ * sans réseau. Au-delà du niveau 15, la tuile enregistrée est agrandie.
+ */
+export const offlineMode = { enabled: false };
 
 export class IgnTileLayer extends L.TileLayer {
   constructor(
@@ -221,6 +321,7 @@ export class IgnTileLayer extends L.TileLayer {
     const url = tileUrl(this.layer, z, x, y);
     const local = await getTile(url);
     if (local) return this.show(tile, local, 1, 0, 0, done);
+    if (offlineMode.enabled) return this.fallback(tile, z, x, y, done);
     const img = new Image();
     img.onload = () => {
       tile.replaceChildren(img);

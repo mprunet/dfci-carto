@@ -84,6 +84,44 @@ button {
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
 }
 
+.download-pill {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--green);
+  font-weight: 600;
+}
+
+.download-pill svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#offline-running progress {
+  width: 100%;
+}
+
+/* Zone incomplète à reprendre : point sur le bouton de téléchargement de la barre du haut */
+#offline-btn {
+  position: relative;
+}
+
+#offline-btn.pending::after {
+  content: '';
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff9800;
+}
+
 .panels {
   position: fixed;
   left: 10px;
@@ -146,6 +184,43 @@ button {
   border-radius: 16px;
   background: rgb(0 0 0 / 0.75);
   color: #fff;
+}
+
+/* Nouvelle version de l'appli web prête : rechargement à l'initiative de l'utilisateur */
+#update-banner {
+  position: fixed;
+  left: 50%;
+  top: calc(var(--bar-h) + var(--safe-top) + 12px);
+  transform: translateX(-50%);
+  z-index: 1002;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--green);
+  color: #fff;
+  font-size: 0.95rem;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.3);
+}
+
+#offline-badge {
+  position: fixed;
+  left: 12px;
+  top: calc(var(--bar-h) + var(--safe-top) + 12px);
+  z-index: 1001;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: #5d4037;
+  color: #fff;
+  font-size: 0.85rem;
+}
+
+#offline-badge[hidden] {
+  display: none;
+}
+
+#update-banner[hidden] {
+  display: none;
 }
 
 #toast[hidden] {
@@ -246,6 +321,7 @@ dialog form input:not([type='checkbox']),
 }
 
 #vehicle-name,
+#invite-name,
 #vehicle-group,
 #offline-name {
   text-transform: none;
@@ -270,7 +346,22 @@ label.check input {
   font-size: 0.85rem;
 }
 
+/* Titre focalisable (autofocus) pour ne pas ouvrir le clavier à l'ouverture : pas de liseré */
+dialog h2:focus {
+  outline: none;
+}
+
+#vehicle .hint {
+  margin: 4px 0 8px;
+}
+
+.invite-group strong {
+  font-size: 1.4rem;
+  letter-spacing: 0.08em;
+}
+
 #vehicle-error,
+#invite-error,
 #offline-estimate.error {
   color: #c62828;
 }
@@ -421,6 +512,22 @@ progress {
   margin: 0 0 12px;
 }
 
+/* « Mon véhicule » : l'avertissement de partage allonge la fenêtre ; elle défile, et la barre
+   Annuler / Enregistrer reste collée en bas, toujours à portée de pouce. */
+#vehicle {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}
+
+#vehicle-form .actions {
+  position: sticky;
+  bottom: -20px; /* compense le padding bas de la fenêtre */
+  margin: 0 -20px -20px;
+  padding: 12px 20px 20px;
+  background: #fff;
+  box-shadow: 0 -8px 12px -10px rgb(0 0 0 / 0.35);
+}
+
 .share-warning ul {
   margin: 6px 0 0;
   padding-left: 18px;
@@ -440,6 +547,33 @@ dialog.fullscreen {
   border-radius: 0;
   box-sizing: border-box;
   padding: calc(12px + var(--safe-top)) 16px calc(16px + var(--safe-bottom));
+}
+
+/* En-tête de fenêtre : titre + croix de fermeture, toujours visible même avec une longue liste */
+#offline {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}
+
+.dialog-head {
+  position: sticky;
+  top: -20px; /* compense le padding haut de la fenêtre */
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  margin: -20px -20px 0;
+  padding: 8px 8px 0 20px;
+  background: #fff;
+}
+
+.dialog-head h2 {
+  flex: 1;
+  margin: 12px 0;
+}
+
+#offline-used {
+  font-weight: 400;
+  color: #666;
 }
 
 .fleet-head {

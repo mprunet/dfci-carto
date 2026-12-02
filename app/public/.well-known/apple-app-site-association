@@ -1,0 +1,12 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["U9UKB3UZAH.fr.safepic.dfcicarto"],
+        "components": [
+          { "/": "/", "#": "groupe=*", "comment": "Invitation de groupe : ouvre l'appli si elle est installée" }
+        ]
+      }
+    ]
+  }
+}

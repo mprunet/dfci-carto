@@ -14,6 +14,7 @@
   "description": "DFCI Carto — carroyage DFCI sur fonds IGN (web, iOS, Android)",
   "dependencies": {
     "@capacitor-community/keep-awake": "^8.0.1",
+    "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.6.3",
     "@capacitor/geolocation": "^8.2.6",
     "leaflet": "^1.9.4",

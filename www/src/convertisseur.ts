@@ -91,7 +91,7 @@ dfciForm.onsubmit = (e) => {
   e.preventDefault();
   const cell = decode(dfciInput.value);
   if (!cell) {
-    dfciError.textContent = 'Code DFCI invalide. Exemples : KD40D8, KD40D8.4, kd40 d84';
+    dfciError.textContent = 'Coordonnée DFCI invalide. Exemples : KD40D8, KD40D8.4, kd40 d84';
     dfciResult.hidden = true;
     return;
   }

@@ -52,7 +52,7 @@
       <button id="offline-btn" class="icon" aria-label="Cartes hors ligne">
         <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16" /></svg>
       </button>
-      <button id="search-btn" class="icon" aria-label="Rechercher un code DFCI">
+      <button id="search-btn" class="icon" aria-label="Rechercher une coordonnée DFCI">
         <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5" /><path d="M15 15l6 6" /></svg>
       </button>
     </header>
@@ -69,14 +69,20 @@
     </div>
 
     <footer class="panels">
+      <!-- Téléchargement en cours : simple pastille ; la toucher ouvre « Cartes hors ligne » -->
+      <button id="download-pill" class="panel download-pill" type="button" hidden aria-label="Téléchargement en cours">
+        <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16" /></svg><span id="download-pct"></span>
+      </button>
       <button id="position" class="panel" hidden></button>
     </footer>
 
     <div id="toast" hidden></div>
+    <button id="offline-badge" type="button" hidden>Hors ligne : cartes enregistrées seulement</button>
+    <button id="update-banner" type="button" hidden>Nouvelle version disponible : toucher pour recharger</button>
 
     <dialog id="search">
       <form id="search-form">
-        <label for="search-input">Code DFCI</label>
+        <label for="search-input">Coordonnée DFCI</label>
         <input id="search-input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="KD40D8.4" />
         <p id="search-error" role="alert"></p>
         <div class="actions">
@@ -87,7 +93,10 @@
     </dialog>
 
     <dialog id="offline">
-      <h2>Cartes hors ligne</h2>
+      <div class="dialog-head">
+        <h2>Cartes hors ligne</h2>
+        <button type="button" id="offline-close" class="icon" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+      </div>
       <p>Enregistre les fonds IGN de la zone affichée, pour s'en servir sans réseau.</p>
       <label for="offline-name">Nom de la zone</label>
       <input id="offline-name" autocomplete="off" />
@@ -95,13 +104,16 @@
       <label class="check"><input type="checkbox" id="offline-photos" /> Photos aériennes</label>
       <label class="check"><input type="checkbox" id="offline-relief" /> Ombrage du relief</label>
       <p id="offline-estimate"></p>
-      <progress id="offline-progress" hidden></progress>
+      <div id="offline-running" hidden>
+        <p id="download-text"></p>
+        <progress id="download-progress"></progress>
+      </div>
       <div class="actions">
-        <button type="button" id="offline-close" class="link">Fermer</button>
-        <button type="button" id="offline-cancel" class="link danger" hidden>Arrêter</button>
+        <button type="button" id="offline-stop" class="link danger" hidden>Arrêter</button>
         <button type="button" id="offline-start" class="primary">Télécharger</button>
       </div>
-      <h3>Zones enregistrées</h3>
+      <label class="check"><input type="checkbox" id="offline-mode" /> Mode hors ligne : n'afficher que les cartes enregistrées</label>
+      <h3>Zones enregistrées <small id="offline-used"></small></h3>
       <ul id="offline-zones"></ul>
     </dialog>
 
@@ -116,36 +128,46 @@
 
     <dialog id="vehicle">
       <form id="vehicle-form">
-        <h2>Mon véhicule</h2>
-        <p id="vehicle-invite-notice" class="notice" hidden></p>
-        <p>Les véhicules du même groupe à moins de 20 km se voient sur la carte, à condition de partager leur position. Un véhicule disparaît s'il ne s'est pas signalé depuis 15 minutes.</p>
+        <h2 tabindex="-1" autofocus>Mon véhicule</h2>
+        <p class="hint">Vous ne voyez les véhicules de votre groupe que si vous partagez votre position.</p>
         <label for="vehicle-name">Nom du véhicule</label>
         <input id="vehicle-name" maxlength="40" autocomplete="off" placeholder="CCF Aubagne 2" />
-        <label for="vehicle-group">Code de groupe (8 lettres)</label>
+        <label for="vehicle-group">Code de groupe</label>
         <div class="group-row">
-          <input id="vehicle-group" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="KILOALFA" />
+          <input id="vehicle-group" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" />
           <button type="button" id="vehicle-new-group" class="link">Nouveau code</button>
         </div>
         <p class="hint" id="vehicle-group-spell"></p>
-        <label class="check"><input type="checkbox" id="vehicle-enabled" /> Partager ma position avec ce groupe toutes les minutes</label>
-        <div class="notice share-warning" id="vehicle-share-warning" hidden>
-          <strong>En partageant votre position :</strong>
-          <ul>
-            <li>elle est envoyée toutes les minutes, avec le nom du véhicule et la précision GPS, et visible par <strong>toute personne qui connaît ce code</strong>, y compris quelqu'un qui l'aurait entendu à la radio ;</li>
-            <li>la position déclarée par chacun n'est pas vérifiée : la limite de 20 km ne protège pas d'une personne malveillante, qui peut aussi afficher de faux véhicules ;</li>
-            <li>utilisez <strong>un nouveau code à chaque intervention</strong> ;</li>
-            <li>vous voyez les autres véhicules du groupe à moins de 20 km, seulement tant que vous partagez ;</li>
-            <li>à l'arrêt du partage, votre véhicule reste affiché « parti » 2 minutes ; si l'appli est fermée ou sans réseau, il reste visible jusqu'à 15 minutes ;</li>
-            <li>les positions ne sont pas conservées au-delà de 15 minutes ; un journal technique (heure, adresse IP, nom du véhicule) est tenu un an pour retrouver l'auteur d'un abus.</li>
-          </ul>
-        </div>
-        <label class="check"><input type="checkbox" id="vehicle-awake" /> Garder l'écran allumé pendant le signalement</label>
-        <p class="hint" id="vehicle-awake-hint">L'appli doit rester ouverte : un téléphone en veille ne se signale plus. L'écran allumé consomme davantage de batterie.</p>
-        <button type="button" id="vehicle-invite" class="link invite">Inviter mon équipe dans ce groupe</button>
+        <label class="check"><input type="checkbox" id="vehicle-enabled" /> Partager ma position</label>
+        <p class="hint" id="vehicle-share-hint" hidden>
+          Visible par tous ceux qui ont le code, à moins de 20 km. Effacée 15 min après le dernier envoi.
+          <a href="https://www.dfci-carto.fr/confidentialite/" target="_blank" rel="noopener">Détails</a>
+        </p>
+        <label class="check"><input type="checkbox" id="vehicle-awake" /> Garder l'écran allumé</label>
+        <p class="hint" id="vehicle-awake-hint" hidden></p>
+        <button type="button" id="vehicle-invite" class="link invite">Inviter mon équipe</button>
         <p id="vehicle-error" role="alert"></p>
         <div class="actions">
           <button type="button" id="vehicle-close" class="link">Annuler</button>
           <button type="submit" class="primary">Enregistrer</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Lien d'invitation reçu : une question, deux boutons. Rien n'est partagé sans « Partager ». -->
+    <dialog id="invite">
+      <form id="invite-form">
+        <h2>Invitation</h2>
+        <p class="invite-group"><strong id="invite-group"></strong><br /><span class="hint" id="invite-spell"></span></p>
+        <p>Pour voir les véhicules de ce groupe, il faut partager votre position avec eux. N'acceptez que si vous connaissez l'expéditeur du lien.</p>
+        <div id="invite-name-row" hidden>
+          <label for="invite-name">Nom du véhicule</label>
+          <input id="invite-name" maxlength="40" autocomplete="off" placeholder="CCF Aubagne 2" />
+        </div>
+        <p id="invite-error" role="alert"></p>
+        <div class="actions">
+          <button type="button" id="invite-no" class="link">Non merci</button>
+          <button type="submit" class="primary" autofocus>Partager ma position</button>
         </div>
       </form>
     </dialog>
